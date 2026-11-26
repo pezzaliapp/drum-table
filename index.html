@@ -248,7 +248,7 @@ function toggle(c) { if (c) grid[c.s][c.i] = !grid[c.s][c.i]; }
 
 /* ------------------------------------------------------------ modo OGGETTI (foglio sul tavolo) */
 const CORNER_NAMES = ["VICINO a SINISTRA", "VICINO a DESTRA", "LONTANO a DESTRA", "LONTANO a SINISTRA"];
-const obj = { on: false, corners: [], H: null, Hinv: null, base: null, cnt: new Int8Array(S * N), det: new Uint8Array(S * N), thr: 26, tooMany: false };
+const obj = { on: false, corners: [], H: null, Hinv: null, base: null, cnt: new Int8Array(S * N), det: new Uint8Array(S * N), prev: new Float32Array(S * N * 3), still: new Uint8Array(S * N), moving: false, thr: 26, tooMany: false };
 let fakeMeans = null;
 const ana = document.createElement("canvas"), actx = ana.getContext("2d", { willReadFrequently: true });
 function cellOn(s, i) { return grid[s][i] || (obj.on && !obj.tooMany && obj.det[s * N + i] === 1); }
@@ -268,47 +268,55 @@ function solveH(src, dst) {                      // trasformazione prospettica d
   return [...A.map((r, i) => r[8] / r[i]), 1];
 }
 function ap(h, x, y) { const w = h[6] * x + h[7] * y + h[8]; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; }
-function resetObj() { obj.corners = []; obj.H = obj.Hinv = obj.base = null; obj.cnt.fill(0); obj.det.fill(0); obj.tooMany = false; }
+function resetObj() { obj.corners = []; obj.H = obj.Hinv = obj.base = null; obj.cnt.fill(0); obj.det.fill(0); obj.still.fill(0); obj.tooMany = false; obj.moving = false; }
 function setCorners() {                           // griglia: u = suono (0..8) da sinistra, v = tempo (0..16) dal lato vicino
   const g = [[0, 0], [N, 0], [N, S], [0, S]];
   obj.H = solveH(g, obj.corners); obj.Hinv = solveH(obj.corners, g);
   if (!obj.H || !obj.Hinv) { resetObj(); say("Angoli non validi: riprova", 5); }
 }
-function cellMeans() {                            // colore medio (R, G, B) di ogni casella, su quasi tutta la casella
-  if (fakeMeans) { const o = new Float32Array(S * N * 3); for (let k = 0; k < S * N; k++) o[3 * k] = o[3 * k + 1] = o[3 * k + 2] = fakeMeans[k]; return o; }
-  const aw = 320, ah = Math.max(2, Math.round(320 * cv.height / cv.width));
+function cellMeans() {
+  // Per ogni casella: colore medio del CENTRO e colore medio dei suoi quattro ANGOLI.
+  // Una moneta al centro cambia il centro ma non gli angoli; la luce che cambia li cambia tutti e due.
+  const C = S * N, cen = new Float32Array(C * 3), cor = new Float32Array(C * 3);
+  if (fakeMeans) {
+    const paper = Float32Array.from(fakeMeans).sort()[C >> 1];
+    for (let k = 0; k < C; k++) for (let ch = 0; ch < 3; ch++) { cen[3 * k + ch] = fakeMeans[k]; cor[3 * k + ch] = paper; }
+    return { cen, cor };
+  }
+  const aw = 360, ah = Math.max(2, Math.round(360 * cv.height / cv.width));
   if (ana.width !== aw || ana.height !== ah) { ana.width = aw; ana.height = ah; }
   actx.save(); if (st.mirror) { actx.translate(aw, 0); actx.scale(-1, 1); } actx.drawImage(video, 0, 0, aw, ah); actx.restore();
-  const d = actx.getImageData(0, 0, aw, ah).data, out = new Float32Array(S * N * 3);
+  const d = actx.getImageData(0, 0, aw, ah).data;
+  const px = (u, v) => { const [x, y] = ap(obj.H, u, v); const X = Math.min(aw - 1, Math.max(0, Math.round(x * aw))), Y = Math.min(ah - 1, Math.max(0, Math.round(y * ah))); return (Y * aw + X) * 4; };
   for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) {
-    let r = 0, g = 0, b = 0;
-    for (let a = 0; a < 6; a++) for (let c = 0; c < 6; c++) {
-      const [x, y] = ap(obj.H, i + 0.18 + 0.128 * a, s + 0.18 + 0.128 * c);
-      const px = Math.min(aw - 1, Math.max(0, Math.round(x * aw))), py = Math.min(ah - 1, Math.max(0, Math.round(y * ah))), k = (py * aw + px) * 4;
-      r += d[k]; g += d[k + 1]; b += d[k + 2];
+    const k = 3 * (s * N + i); let r = 0, g = 0, b = 0;
+    for (let a = 0; a < 4; a++) for (let c = 0; c < 4; c++) { const q = px(i + 0.36 + 0.093 * a, s + 0.36 + 0.093 * c); r += d[q]; g += d[q + 1]; b += d[q + 2]; }
+    cen[k] = r / 16; cen[k + 1] = g / 16; cen[k + 2] = b / 16;
+    r = g = b = 0;
+    for (const [cu, cvv] of [[0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]]) for (const [du, dv] of [[0, 0], [0.04, 0], [0, 0.04]]) {
+      const q = px(i + cu + (cu < 0.5 ? du : -du), s + cvv + (cvv < 0.5 ? dv : -dv)); r += d[q]; g += d[q + 1]; b += d[q + 2];
     }
-    const k = 3 * (s * N + i); out[k] = r / 36; out[k + 1] = g / 36; out[k + 2] = b / 36;
+    cor[k] = r / 12; cor[k + 1] = g / 12; cor[k + 2] = b / 12;
   }
-  return out;
+  return { cen, cor };
 }
 function objectStep() {
   if (!obj.on || !obj.H || !obj.base || (!st.hasCam && !fakeMeans)) return;
-  const m = cellMeans(), C = S * N, shift = [0, 0, 0];
-  for (let ch = 0; ch < 3; ch++) {                                   // cambio di luce generale, canale per canale: si ignora
-    const dd = new Float32Array(C); for (let k = 0; k < C; k++) dd[k] = m[3 * k + ch] - obj.base[3 * k + ch];
-    shift[ch] = dd.sort()[C >> 1];
-  }
-  let count = 0;
+  const { cen, cor } = cellMeans(), C = S * N;
+  let count = 0, moving = 0;
   for (let k = 0; k < C; k++) {
-    let q = 0; for (let ch = 0; ch < 3; ch++) { const v = m[3 * k + ch] - obj.base[3 * k + ch] - shift[ch]; q += v * v; }
-    const dist = Math.sqrt(q / 3) * 1.25;                              // differenza di colore, non solo di luminosità
-    const raw = dist > obj.thr;
-    obj.cnt[k] = Math.max(0, Math.min(5, obj.cnt[k] + (raw ? 1 : -1)));
-    if (obj.cnt[k] >= 4) obj.det[k] = 1; else if (obj.cnt[k] <= 1) obj.det[k] = 0;
-    if (obj.cnt[k] === 0) for (let ch = 0; ch < 3; ch++) obj.base[3 * k + ch] += 0.03 * (m[3 * k + ch] - obj.base[3 * k + ch]); // il foglio vuoto si aggiorna piano
+    // 1. la casella si sta muovendo? (mano che passa, moneta appena appoggiata)
+    let mv = 0; for (let ch = 0; ch < 3; ch++) { const v = cen[3 * k + ch] - obj.prev[3 * k + ch]; mv += v * v; obj.prev[3 * k + ch] = cen[3 * k + ch]; }
+    if (Math.sqrt(mv / 3) > 5) { obj.still[k] = 0; moving++; } else if (obj.still[k] < 255) obj.still[k]++;
+    // 2. si decide solo quando la casella è ferma da circa mezzo secondo
+    if (obj.still[k] < 20) { count += obj.det[k]; continue; }
+    let q = 0; for (let ch = 0; ch < 3; ch++) { const v = (cen[3 * k + ch] - cor[3 * k + ch]) - obj.base[3 * k + ch]; q += v * v; }
+    const score = Math.sqrt(q / 3) * 1.25;
+    if (score > obj.thr) obj.det[k] = 1; else if (score < obj.thr * 0.6) obj.det[k] = 0;
     count += obj.det[k];
   }
-  obj.tooMany = count > C * 0.3;                                     // mano o inquadratura spostata
+  obj.moving = moving > C * 0.08;
+  obj.tooMany = count > C * 0.3;
 }
 function drawObjGrid(W, H) {
   ctx.fillStyle = "#50ff78";
@@ -337,6 +345,7 @@ function objPrompt() {
   if (obj.corners.length < 4) return `Tocca l'angolo ${obj.corners.length + 1} di 4 del foglio: ${CORNER_NAMES[obj.corners.length]}` + (st.privacy === 2 && st.hasCam ? " (per vedere il foglio metti Privacy: volti)" : "");
   if (!obj.base) return "Togli tutto dal foglio e premi «Vuoto»";
   if (obj.tooMany) return "Inquadratura cambiata: togli la mano o premi di nuovo «Vuoto»";
+  if (obj.moving) return "Movimento: aspetto che sia tutto fermo…";
   return "";
 }
 
@@ -379,7 +388,7 @@ async function loadVision() {
     try { return await Cls.createFromOptions(vision, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "GPU" } }); }
     catch (e) { return await Cls.createFromOptions(vision, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "CPU" } }); }
   };
-  try { face = await make(lib.FaceDetector, { baseOptions: { modelAssetPath: FACE_MODEL }, runningMode: "VIDEO", minDetectionConfidence: 0.3 }); st.faceReady = true; }
+  try { face = await make(lib.FaceDetector, { baseOptions: { modelAssetPath: FACE_MODEL }, runningMode: "VIDEO", minDetectionConfidence: 0.5 }); st.faceReady = true; }
   catch (e) { st.privacy = 2; say("Non riesco a riconoscere i volti: sfoco tutta l'immagine", 8); }
   try { hand = await make(lib.HandLandmarker, { baseOptions: { modelAssetPath: HAND_MODEL }, runningMode: "VIDEO", numHands: 1 }); st.handReady = true; say("Pronto: mostra la mano e pizzica, oppure tocca le caselle", 6); }
   catch (e) { st.finger = false; say("Riconoscimento della mano non disponibile: tocca le caselle", 8); }
@@ -527,7 +536,7 @@ $("bPriv").onclick = () => { st.privacy = st.privacy === 1 ? 2 : st.privacy === 
 $("bFinger").onclick = () => { st.finger = !st.finger; syncButtons(); };
 $("bCam").onclick = async () => { $("bCam").disabled = true; resetObj(); await startCamera(st.facing === "user" ? "environment" : "user"); syncButtons(); };
 $("bObj").onclick = () => { obj.on = !obj.on; noteUntil = 0; if (obj.on) resetObj(); syncButtons(); };
-$("bEmpty").onclick = () => { if (!obj.H) return; obj.base = cellMeans(); obj.cnt.fill(0); obj.det.fill(0); obj.tooMany = false; say("Foglio vuoto memorizzato: appoggia gli oggetti", 2.5); };
+$("bEmpty").onclick = () => { if (!obj.H) return; const m = cellMeans(); obj.base = new Float32Array(S * N * 3); for (let k = 0; k < S * N * 3; k++) obj.base[k] = m.cen[k] - m.cor[k]; obj.prev.set(m.cen); obj.still.fill(0); obj.det.fill(0); obj.tooMany = false; say("Foglio vuoto memorizzato: appoggia gli oggetti", 2.5); };
 $("bCorners").onclick = () => { resetObj(); syncButtons(); };
 const sensLevel = () => Math.round((62 - obj.thr) / 6);              // da 1 (poco sensibile) a 9 (molto)
 $("bSensMinus").onclick = () => { obj.thr = Math.min(56, obj.thr + 6); say("Sensibilità " + sensLevel() + " su 9", 2.5); };
