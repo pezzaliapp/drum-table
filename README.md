@@ -2,7 +2,7 @@
 
 Una batteria elettronica che si suona mettendo dei segnaposto su una griglia: con il dito in aria, davanti alla fotocamera, oppure toccando lo schermo.
 
-**Aprila qui: https://pezzaliapp.github.io/drum-table/**
+**Aprila qui: https://www.alessandropezzali.it/drum-table/**
 
 Funziona nel browser su Mac, Windows, Android e iPhone/iPad. Non si installa niente.
 
