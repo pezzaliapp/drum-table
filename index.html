@@ -51,6 +51,10 @@
   <button id="bRec" class="rec">Registra</button>
   <button id="bPriv">Privacy: volti</button>
   <button id="bFinger" class="on">Dito: sì</button>
+  <button id="bCam">Camera: frontale</button>
+  <button id="bObj">Oggetti: no</button>
+  <button id="bEmpty" class="hidden on">Vuoto</button>
+  <button id="bCorners" class="hidden">Rifai angoli</button>
   <button id="bMinus">−</button><span id="bpm">110 BPM</span><button id="bPlus">+</button>
   <button id="bClear">Svuota</button>
   <button id="bSave">Salva</button>
@@ -95,17 +99,27 @@
       <li><b>Svuota:</b> toglie tutti i pallini.</li>
       <li><b>Salva / Carica:</b> conserva il ritmo su questo dispositivo e lo riprende.</li>
     </ul>
-    <h2>4. Prima di pubblicare un video</h2>
+    <h2>4. Oggetti su un foglio (tavolo)</h2>
+    <ol>
+      <li>Metti un foglio bianco sul tavolo e fissa il telefono sopra, fermo, con la fotocamera che lo inquadra tutto.</li>
+      <li>Premi <b>Camera</b> per usare quella posteriore, poi <b>Oggetti</b>.</li>
+      <li>Tocca sullo schermo i 4 angoli del foglio, nell'ordine indicato in giallo.</li>
+      <li>Con il foglio vuoto premi <b>Vuoto</b>.</li>
+      <li>Appoggia oggetti piccoli e scuri (monete, tappi) nelle caselle e togli la mano dall'inquadratura.</li>
+    </ol>
+    <p>Se il telefono o il foglio si spostano, premi <b>Rifai angoli</b> e ripeti.</p>
+    <h2>5. Prima di pubblicare un video</h2>
     <ul>
       <li class="warn">Il riconoscimento dei volti può sbagliare (volto di profilo, inclinato o coperto). Per essere sicuro usa <b>Privacy: tutto</b>.</li>
       <li>Riguarda sempre il video dall'inizio alla fine prima di pubblicarlo.</li>
       <li>Controlla anche chi o cosa si vede sullo sfondo.</li>
     </ul>
-    <h2>5. Se qualcosa non va</h2>
+    <h2>6. Se qualcosa non va</h2>
     <ul>
       <li><b>Non si sente niente:</b> alza il volume, togli la modalità silenziosa, metti almeno un pallino.</li>
       <li><b>La fotocamera non parte:</b> ricarica la pagina e scegli Consenti. Funziona lo stesso con il tocco.</li>
       <li><b>Il cerchio giallo non compare:</b> tieni tutta la mano nell'inquadratura, a 40–60 cm, con buona luce.</li>
+      <li><b>Modo oggetti, suona a caso:</b> la luce o l'inquadratura sono cambiate. Togli tutto e premi di nuovo Vuoto.</li>
       <li><b>Il pizzico scatta male:</b> apri bene le dita tra un pizzico e l'altro e muovi la mano piano.</li>
     </ul>
     <button id="bHelpClose" class="big">HO CAPITO</button>
@@ -141,7 +155,7 @@ const PRIV = ["spenta", "volti", "tutto"];
 const $ = id => document.getElementById(id);
 const cv = $("c"), ctx = cv.getContext("2d"), video = $("v");
 const grid = Array.from({ length: S }, () => new Array(N).fill(false));   // grid[tempo][suono]
-const st = { bpm: 110, playing: true, step: -1, privacy: 1, finger: true, hasCam: false, handReady: false, faceReady: false, started: false };
+const st = { bpm: 110, playing: true, step: -1, privacy: 1, finger: true, hasCam: false, handReady: false, faceReady: false, started: false, facing: "user", mirror: true };
 let note = "", noteUntil = 0;
 function say(t, sec = 4) { note = t; noteUntil = performance.now() + sec * 1000; }
 
@@ -187,7 +201,7 @@ function tick() {
   if (nextTime < ac.currentTime - 0.3) nextTime = ac.currentTime + 0.05;   // dopo una pausa della scheda
   const dur = 60 / st.bpm / 4;
   while (nextTime < ac.currentTime + 0.12) {
-    for (let i = 0; i < N; i++) if (grid[schedStep][i]) play(i, nextTime);
+    for (let i = 0; i < N; i++) if (cellOn(schedStep, i)) play(i, nextTime);
     queue.push({ s: schedStep, t: nextTime });
     nextTime += dur; schedStep = (schedStep + 1) % S;
   }
@@ -208,6 +222,95 @@ function cellAt(x, y) {
 function rectOf(s, i) { const g = geom(); return g.port ? [g.x0 + i * g.cw, g.y0 + s * g.ch, g.cw, g.ch] : [g.x0 + s * g.cw, g.y0 + i * g.ch, g.cw, g.ch]; }
 function toggle(c) { if (c) grid[c.s][c.i] = !grid[c.s][c.i]; }
 
+/* ------------------------------------------------------------ modo OGGETTI (foglio sul tavolo) */
+const CORNER_NAMES = ["VICINO a SINISTRA", "VICINO a DESTRA", "LONTANO a DESTRA", "LONTANO a SINISTRA"];
+const obj = { on: false, corners: [], H: null, Hinv: null, base: null, cnt: new Int8Array(S * N), det: new Uint8Array(S * N), thr: 22, tooMany: false };
+let fakeMeans = null;
+const ana = document.createElement("canvas"), actx = ana.getContext("2d", { willReadFrequently: true });
+function cellOn(s, i) { return grid[s][i] || (obj.on && !obj.tooMany && obj.det[s * N + i] === 1); }
+function solveH(src, dst) {                      // trasformazione prospettica da 4 coppie di punti
+  const A = [];
+  for (let k = 0; k < 4; k++) {
+    const [x, y] = src[k], [X, Y] = dst[k];
+    A.push([x, y, 1, 0, 0, 0, -x * X, -y * X, X]); A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y, Y]);
+  }
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-10) return null;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < 8; r++) { if (r === c) continue; const f = A[r][c] / A[c][c]; for (let k = c; k < 9; k++) A[r][k] -= f * A[c][k]; }
+  }
+  return [...A.map((r, i) => r[8] / r[i]), 1];
+}
+function ap(h, x, y) { const w = h[6] * x + h[7] * y + h[8]; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; }
+function resetObj() { obj.corners = []; obj.H = obj.Hinv = obj.base = null; obj.cnt.fill(0); obj.det.fill(0); obj.tooMany = false; }
+function setCorners() {                           // griglia: u = suono (0..8) da sinistra, v = tempo (0..16) dal lato vicino
+  const g = [[0, 0], [N, 0], [N, S], [0, S]];
+  obj.H = solveH(g, obj.corners); obj.Hinv = solveH(obj.corners, g);
+  if (!obj.H || !obj.Hinv) { resetObj(); say("Angoli non validi: riprova", 5); }
+}
+function cellMeans() {                            // luminosità media al centro di ogni casella
+  if (fakeMeans) return Float32Array.from(fakeMeans);
+  const aw = 240, ah = Math.max(2, Math.round(240 * cv.height / cv.width));
+  if (ana.width !== aw || ana.height !== ah) { ana.width = aw; ana.height = ah; }
+  actx.save(); if (st.mirror) { actx.translate(aw, 0); actx.scale(-1, 1); } actx.drawImage(video, 0, 0, aw, ah); actx.restore();
+  const d = actx.getImageData(0, 0, aw, ah).data, out = new Float32Array(S * N);
+  for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) {
+    let sum = 0;
+    for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) {
+      const [x, y] = ap(obj.H, i + 0.3 + 0.1 * a, s + 0.3 + 0.1 * b);
+      const px = Math.min(aw - 1, Math.max(0, Math.round(x * aw))), py = Math.min(ah - 1, Math.max(0, Math.round(y * ah))), k = (py * aw + px) * 4;
+      sum += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+    }
+    out[s * N + i] = sum / 25;
+  }
+  return out;
+}
+function objectStep() {
+  if (!obj.on || !obj.H || !obj.base || (!st.hasCam && !fakeMeans)) return;
+  const m = cellMeans(), diff = new Float32Array(S * N);
+  for (let k = 0; k < S * N; k++) diff[k] = m[k] - obj.base[k];
+  const shift = Float32Array.from(diff).sort()[S * N >> 1];           // cambio di luce generale: si ignora
+  let count = 0;
+  for (let k = 0; k < S * N; k++) {
+    const raw = Math.abs(diff[k] - shift) > obj.thr;
+    obj.cnt[k] = Math.max(0, Math.min(5, obj.cnt[k] + (raw ? 1 : -1)));
+    if (obj.cnt[k] >= 4) obj.det[k] = 1; else if (obj.cnt[k] <= 1) obj.det[k] = 0;
+    count += obj.det[k];
+  }
+  obj.tooMany = count > S * N * 0.3;                                   // mano o inquadratura spostata
+}
+function drawObjGrid(W, H) {
+  ctx.fillStyle = "#50ff78";
+  obj.corners.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x * W, y * H, Math.max(6, Math.min(W, H) / 60), 0, Math.PI * 2); ctx.fill(); });
+  if (!obj.H) return;
+  const P = (u, v) => { const [x, y] = ap(obj.H, u, v); return [x * W, y * H]; };
+  const poly = pts => { ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+  if (st.step >= 0 && st.playing) { poly([P(0, st.step), P(N, st.step), P(N, st.step + 1), P(0, st.step + 1)]); ctx.fillStyle = "rgba(90,200,255,.4)"; ctx.fill(); }
+  ctx.strokeStyle = "rgba(255,255,255,.9)";
+  for (let u = 0; u <= N; u++) { const a = P(u, 0), b = P(u, S); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  for (let v = 0; v <= S; v++) { const a = P(0, v), b = P(N, v); ctx.lineWidth = v % 4 === 0 ? 2.5 : 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  const near = Math.hypot(P(1, 0)[0] - P(0, 0)[0], P(1, 0)[1] - P(0, 0)[1]);
+  if (near > 26) for (let i = 0; i < N; i++) { const [x, y] = P(i + 0.5, -0.7); label(SHORT[i], x, y, Math.max(9, near * 0.3), "center"); }
+  for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) {
+    const hot = s === st.step && st.playing;
+    if (obj.det[s * N + i] && !obj.tooMany) { poly([P(i + .08, s + .08), P(i + .92, s + .08), P(i + .92, s + .92), P(i + .08, s + .92)]); ctx.lineWidth = 3; ctx.strokeStyle = hot ? "#ffffff" : "#50ff78"; ctx.stroke(); }
+    if (grid[s][i]) {
+      const c = P(i + .5, s + .5), a = P(i, s + .5), b = P(i + 1, s + .5), e = P(i + .5, s), f = P(i + .5, s + 1);
+      const r = Math.min(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(e[0] - f[0], e[1] - f[1])) * (hot ? 0.43 : 0.34);
+      ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, Math.PI * 2); ctx.fillStyle = hot ? "#ffffff" : "#ffaa28"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.stroke();
+    }
+  }
+}
+function objPrompt() {
+  if (!obj.on) return "";
+  if (obj.corners.length < 4) return `Tocca l'angolo ${obj.corners.length + 1} di 4 del foglio: ${CORNER_NAMES[obj.corners.length]}` + (st.privacy === 2 && st.hasCam ? " (per vedere il foglio metti Privacy: volti)" : "");
+  if (!obj.base) return "Togli tutto dal foglio e premi «Vuoto»";
+  if (obj.tooMany) return "Inquadratura cambiata: togli la mano o premi di nuovo «Vuoto»";
+  return "";
+}
+
 /* ------------------------------------------------------------ fotocamera, mano, volti */
 let hand = null, face = null, fakeHand = null, fakeFaces = null;
 let lastVideoTime = -1, frameNo = 0, landmarks = null, faceBoxes = [], faceLost = 99;
@@ -222,12 +325,14 @@ function sizeCanvas() {
   w = Math.max(2, Math.round(w / 2) * 2); h = Math.max(2, Math.round(h / 2) * 2);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
 }
-async function startCamera() {
+async function startCamera(facing = "user") {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video.srcObject = stream; await video.play();
-    st.hasCam = true; sizeCanvas();
-    video.addEventListener("resize", sizeCanvas);
+    st.hasCam = true; st.facing = facing; st.mirror = facing !== "environment"; lastVideoTime = -1; faceBoxes = []; landmarks = null;
+    sizeCanvas();
+    video.onresize = sizeCanvas;
   } catch (e) {
     st.hasCam = false; st.finger = false; sizeCanvas();
     say("Fotocamera non disponibile: tocca le caselle per suonare", 8);
@@ -255,7 +360,7 @@ function detect() {
   if (!st.hasCam || video.readyState < 2 || video.currentTime === lastVideoTime) return;
   lastVideoTime = video.currentTime; frameNo++;
   const now = performance.now();
-  if (hand && st.finger) { try { const r = hand.detectForVideo(video, now); landmarks = r.landmarks && r.landmarks.length ? r.landmarks[0] : null; } catch (e) { landmarks = null; } }
+  if (hand && st.finger && !obj.on) { try { const r = hand.detectForVideo(video, now); landmarks = r.landmarks && r.landmarks.length ? r.landmarks[0] : null; } catch (e) { landmarks = null; } }
   else landmarks = null;
   if (face && st.privacy === 1 && frameNo % 2 === 0) {
     try {
@@ -273,7 +378,7 @@ function drawCamera(W, H) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); return;
   }
   const blurAll = st.privacy === 2 || (st.privacy === 1 && !st.faceReady);   // finché i volti non sono riconoscibili, sfoca tutto
-  ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);                          // effetto specchio
+  ctx.save(); if (st.mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }       // effetto specchio solo con la frontale
   if (blurAll) {
     tiny.width = 16; tiny.height = Math.max(9, Math.round(16 * H / W));
     tctx.drawImage(video, 0, 0, tiny.width, tiny.height);
@@ -285,7 +390,7 @@ function drawCamera(W, H) {
   if (st.privacy === 1) {
     const boxes = fakeFaces || faceBoxes, kx = W / video.videoWidth, ky = H / video.videoHeight;
     for (const [ox, oy, bw, bh] of boxes) {
-      const w = bw * kx, h = bh * ky, xm = W - (ox * kx + w), y = oy * ky;
+      const w = bw * kx, h = bh * ky, xm = st.mirror ? W - (ox * kx + w) : ox * kx, y = oy * ky;
       const x0 = Math.max(0, Math.floor(xm - w * 0.35)), y0 = Math.max(0, Math.floor(y - h * 0.5));
       const x1 = Math.min(W, Math.ceil(xm + w * 1.35)), y1 = Math.min(H, Math.ceil(y + h * 1.35));
       if (x1 - x0 < 4 || y1 - y0 < 4) continue;
@@ -322,8 +427,8 @@ function drawGrid(W, H) {
 }
 function drawHand(W, H) {
   const lm = fakeHand || landmarks;
-  if (!lm || !st.finger) { cur.on = false; cur.pinch = false; return; }
-  const p = lm.map(l => [(1 - l.x) * W, l.y * H]);                             // specchiato come l'immagine
+  if (!lm || !st.finger || obj.on) { cur.on = false; cur.pinch = false; return; }
+  const p = lm.map(l => [(st.mirror ? 1 - l.x : l.x) * W, l.y * H]);                             // specchiato come l'immagine
   ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2;
   for (const [a, b] of BONES) { ctx.beginPath(); ctx.moveTo(p[a][0], p[a][1]); ctx.lineTo(p[b][0], p[b][1]); ctx.stroke(); }
   const th = p[4], ix = p[8], size = Math.hypot(p[0][0] - p[9][0], p[0][1] - p[9][1]) + 1e-6;
@@ -342,8 +447,9 @@ function frame() {
   if (ac) while (queue.length && queue[0].t <= ac.currentTime) st.step = queue.shift().s;
   if (!st.hasCam) sizeCanvas();
   const W = cv.width, H = cv.height;
-  detect(); drawCamera(W, H); drawGrid(W, H); drawHand(W, H);
-  $("status").textContent = performance.now() < noteUntil ? note : "";
+  detect(); objectStep(); drawCamera(W, H);
+  if (obj.on) drawObjGrid(W, H); else { drawGrid(W, H); drawHand(W, H); }
+  $("status").textContent = performance.now() < noteUntil ? note : objPrompt();
   if (rec) { const sec = Math.floor((performance.now() - recStart) / 1000); $("rectime").textContent = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); }
   requestAnimationFrame(frame);
 }
@@ -381,12 +487,19 @@ function syncButtons() {
   $("bRec").textContent = rec ? "Ferma" : "Registra"; $("bRec").classList.toggle("on", !!rec); $("recdot").style.display = rec ? "block" : "none";
   $("bPriv").textContent = "Privacy: " + PRIV[st.privacy]; $("bPriv").classList.toggle("on", st.privacy > 0);
   $("bFinger").textContent = "Dito: " + (st.finger ? "sì" : "no"); $("bFinger").classList.toggle("on", st.finger); $("bFinger").disabled = !st.handReady;
+  $("bCam").textContent = "Camera: " + (st.facing === "environment" ? "posteriore" : "frontale"); $("bCam").disabled = !st.hasCam;
+  $("bObj").textContent = "Oggetti: " + (obj.on ? "sì" : "no"); $("bObj").classList.toggle("on", obj.on); $("bObj").disabled = !st.hasCam;
+  $("bEmpty").classList.toggle("hidden", !obj.on); $("bCorners").classList.toggle("hidden", !obj.on); $("bEmpty").disabled = !obj.H;
   $("bpm").textContent = st.bpm + " BPM"; $("bRec").disabled = !canRecord; $("bPriv").disabled = !st.hasCam;
 }
 $("bPlay").onclick = () => { st.playing = !st.playing; if (st.playing && ac) { ac.resume(); nextTime = ac.currentTime + 0.05; queue.length = 0; } syncButtons(); };
 $("bRec").onclick = () => rec ? stopRec() : startRec();
 $("bPriv").onclick = () => { st.privacy = st.privacy === 1 ? 2 : st.privacy === 2 ? 0 : (st.faceReady ? 1 : 2); say("Privacy: " + PRIV[st.privacy]); syncButtons(); };
 $("bFinger").onclick = () => { st.finger = !st.finger; syncButtons(); };
+$("bCam").onclick = async () => { $("bCam").disabled = true; resetObj(); await startCamera(st.facing === "user" ? "environment" : "user"); syncButtons(); };
+$("bObj").onclick = () => { obj.on = !obj.on; noteUntil = 0; if (obj.on) resetObj(); syncButtons(); };
+$("bEmpty").onclick = () => { if (!obj.H) return; obj.base = cellMeans(); obj.cnt.fill(0); obj.det.fill(0); obj.tooMany = false; say("Foglio vuoto memorizzato: appoggia gli oggetti", 2.5); };
+$("bCorners").onclick = () => { resetObj(); syncButtons(); };
 $("bMinus").onclick = () => { st.bpm = Math.max(60, st.bpm - 5); syncButtons(); };
 $("bPlus").onclick = () => { st.bpm = Math.min(200, st.bpm + 5); syncButtons(); };
 $("bClear").onclick = () => { grid.forEach(r => r.fill(false)); say("Griglia svuotata"); };
@@ -405,9 +518,15 @@ $("bDownload").onclick = () => { const a = document.createElement("a"); a.href =
 $("bShare").onclick = async () => { try { await navigator.share({ files: [new File([lastBlob], lastName, { type: lastBlob.type })], title: "Drum Table" }); } catch (e) { /* annullato */ } };
 $("bDiscard").onclick = () => { $("oSave").classList.add("hidden"); $("preview").pause(); };
 cv.addEventListener("pointerdown", e => {
-  const r = cv.getBoundingClientRect();
-  toggle(cellAt((e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height));
+  const r = cv.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
   e.preventDefault();
+  if (obj.on) {
+    if (obj.corners.length < 4) { noteUntil = 0; obj.corners.push([fx, fy]); if (obj.corners.length === 4) setCorners(); syncButtons(); return; }
+    const [u, v] = ap(obj.Hinv, fx, fy), i = Math.floor(u), s2 = Math.floor(v);
+    if (i >= 0 && i < N && s2 >= 0 && s2 < S) toggle({ s: s2, i });
+    return;
+  }
+  toggle(cellAt(fx * cv.width, fy * cv.height));
 });
 window.addEventListener("keydown", e => {
   if (!st.started || e.repeat) return;
@@ -426,7 +545,7 @@ $("bStart").onclick = async () => {
 };
 syncButtons();
 // ganci usati solo dai test automatici
-window.__dt = { grid, st, cur, geom, rectOf, setFakeHand: h => { fakeHand = h; }, setFakeFaces: b => { fakeFaces = b; st.faceReady = true; } };
+window.__dt = { grid, st, cur, geom, rectOf, obj, ap, cellOn, setFakeMeans: m => { fakeMeans = m; }, setFakeHand: h => { fakeHand = h; }, setFakeFaces: b => { fakeFaces = b; st.faceReady = true; } };
 </script>
 </body>
 </html>

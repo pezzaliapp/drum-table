@@ -15,6 +15,8 @@ Funziona nel browser su Mac, Windows, Android e iPhone/iPad. Non si installa nie
    - **dito in aria**: mostra la mano, porta il cerchio giallo su una casella e unisci pollice e indice (pizzico).
 4. La barra azzurra scorre sui 16 tempi e fa suonare i pallini che incontra.
 
+Terzo modo, **oggetti su un foglio**: fissa il telefono sopra un foglio bianco, premi **Camera** (posteriore) e **Oggetti**, tocca i 4 angoli del foglio, premi **Vuoto** a foglio vuoto e appoggia monete o tappi nelle caselle.
+
 Primo ritmo da provare: KICK sui tempi 1, 5, 9, 13 · SNARE su 5 e 13 · C-HAT su 3, 7, 11, 15.
 
 ## Pulsanti
@@ -25,6 +27,8 @@ Primo ritmo da provare: KICK sui tempi 1, 5, 9, 13 · SNARE su 5 e 13 · C-HAT s
 | Registra / Ferma | Registra un video con l'audio e lo fa scaricare o condividere |
 | Privacy | `volti` copre i volti, `tutto` sfoca l'intera immagine, `spenta` non copre niente |
 | Dito | Accende o spegne il riconoscimento della mano |
+| Camera | Passa dalla fotocamera frontale a quella posteriore |
+| Oggetti | Accende il modo "oggetti su un foglio"; compaiono **Vuoto** e **Rifai angoli** |
 | − / + | Velocità (BPM) |
 | Svuota | Toglie tutti i pallini |
 | Salva / Carica | Conserva il ritmo su quel dispositivo e lo riprende |
