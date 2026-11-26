@@ -19,6 +19,14 @@ Terzo modo, **oggetti su un foglio**: fissa il telefono sopra un foglio bianco, 
 
 Primo ritmo da provare: KICK sui tempi 1, 5, 9, 13 · SNARE su 5 e 13 · C-HAT su 3, 7, 11, 15.
 
+## Installarla come app
+
+- **Android e computer (Chrome, Edge):** pulsante **Installa app** in basso, oppure menu del browser → «Installa app».
+- **iPhone e iPad (Safari):** Condividi → **Aggiungi alla schermata Home**.
+- **Mac (Safari):** File → **Aggiungi al Dock**.
+
+L'app si aggiorna da sola: ogni volta che viene aperta con internet carica l'ultima versione. Dopo il primo avvio funziona anche senza internet.
+
 ## Pulsanti
 
 | Pulsante | Cosa fa |

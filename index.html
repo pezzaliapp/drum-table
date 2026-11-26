@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#101014">
 <title>Drum Table</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Drum Table">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overscroll-behavior: none; }
@@ -59,6 +66,7 @@
   <button id="bClear">Svuota</button>
   <button id="bSave">Salva</button>
   <button id="bLoad">Carica</button>
+  <button id="bInstall" class="hidden on">Installa app</button>
   <button id="bHelp">Aiuto</button>
 </div>
 
@@ -74,6 +82,7 @@
     </ol>
     <p>Le immagini della fotocamera restano sul tuo dispositivo: non vengono inviate a nessuno. I volti vengono oscurati.</p>
     <button id="bStart" class="big">AVVIA</button>
+    <p id="iosHint" class="hidden">Per averla come app su iPhone o iPad: in Safari tocca <b>Condividi</b> e poi <b>Aggiungi alla schermata Home</b>.</p>
   </div>
 </div>
 
@@ -122,6 +131,13 @@
       <li><b>Modo oggetti, suona a caso:</b> la luce o l'inquadratura sono cambiate. Togli tutto e premi di nuovo Vuoto.</li>
       <li><b>Il pizzico scatta male:</b> apri bene le dita tra un pizzico e l'altro e muovi la mano piano.</li>
     </ul>
+    <h2>7. Installarla come app</h2>
+    <ul>
+      <li><b>Android e computer (Chrome, Edge):</b> premi il pulsante <b>Installa app</b> in basso. Se non c'è, apri il menu del browser e scegli «Installa app» o «Aggiungi a schermata Home».</li>
+      <li><b>iPhone e iPad (Safari):</b> tocca <b>Condividi</b>, poi <b>Aggiungi alla schermata Home</b>.</li>
+      <li><b>Mac (Safari):</b> menu File, poi <b>Aggiungi al Dock</b>.</li>
+    </ul>
+    <p>L'app si aggiorna da sola: ogni volta che la apri con internet carica l'ultima versione. Dopo il primo avvio funziona anche senza internet.</p>
     <button id="bHelpClose" class="big">HO CAPITO</button>
   </div>
 </div>
@@ -544,6 +560,15 @@ $("bStart").onclick = async () => {
   loadVision();
 };
 syncButtons();
+
+/* ------------------------------------------------------------ installazione come app */
+let installEvent = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvent = e; $("bInstall").classList.remove("hidden"); });
+window.addEventListener("appinstalled", () => { installEvent = null; $("bInstall").classList.add("hidden"); say("App installata", 4); });
+$("bInstall").onclick = async () => { if (!installEvent) return; installEvent.prompt(); try { await installEvent.userChoice; } catch (e) {} installEvent = null; $("bInstall").classList.add("hidden"); };
+const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone) $("iosHint").classList.remove("hidden");
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 // ganci usati solo dai test automatici
 window.__dt = { grid, st, cur, geom, rectOf, obj, ap, cellOn, setFakeMeans: m => { fakeMeans = m; }, setFakeHand: h => { fakeHand = h; }, setFakeFaces: b => { fakeFaces = b; st.faceReady = true; } };
 </script>
