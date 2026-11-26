@@ -58,6 +58,7 @@
   <button id="bRec" class="rec">Registra</button>
   <button id="bPriv">Privacy: volti</button>
   <button id="bFinger" class="on">Dito: sì</button>
+  <button id="bBody">Corpo: no</button>
   <button id="bCam">Camera: frontale</button>
   <button id="bObj">Oggetti: no</button>
   <button id="bEmpty" class="hidden on">Vuoto</button>
@@ -125,13 +126,23 @@
       <li>Meglio un foglio bianco liscio su un tavolo che un tessuto: le pieghe fanno ombre.</li>
       <li>Se suona da solo, premi <b>Sensibilità −</b>; se non sente gli oggetti, <b>Sensibilità +</b>.</li>
     </ul>
-    <h2>5. Prima di pubblicare un video</h2>
+    <h2>5. Modo corpo (davanti al televisore)</h2>
+    <ol>
+      <li>Collega il telefono o il portatile al televisore (cavo HDMI, Chromecast, AirPlay o Smart View), così l'app si vede in grande.</li>
+      <li>Appoggia il telefono o il portatile sotto il televisore, con la fotocamera verso di te, e allontanati di <b>2–3 metri</b>: devi vederti intero, dalla testa ai piedi.</li>
+      <li>Premi <b>Corpo</b>. Sullo schermo ti vedi come in uno specchio, con la griglia sopra e il tuo scheletro disegnato. KICK è in basso, vicino ai piedi.</li>
+      <li><b>Con le mani:</b> alza una mano (più in alto del gomito) e tienila ferma su una casella. Un cerchio si riempie: dopo un secondo il pallino compare. Rifallo sulla stessa casella per toglierlo.</li>
+      <li><b>Con i piedi:</b> mettiti con i piedi sulla casella che vuoi, guardando lo schermo. <b>Due salti</b> mettono il pallino, <b>tre salti</b> lo tolgono.</li>
+      <li>Si gioca anche in due: il programma segue fino a due persone, ognuna con il suo colore.</li>
+    </ol>
+    <p>Le caselle non sono sul pavimento: sono sullo schermo. Ti muovi guardando il televisore, come nei giochi di ballo.</p>
+    <h2>6. Prima di pubblicare un video</h2>
     <ul>
       <li class="warn">Il riconoscimento dei volti può sbagliare (volto di profilo, inclinato o coperto). Per essere sicuro usa <b>Privacy: tutto</b>.</li>
       <li>Riguarda sempre il video dall'inizio alla fine prima di pubblicarlo.</li>
       <li>Controlla anche chi o cosa si vede sullo sfondo.</li>
     </ul>
-    <h2>6. Se qualcosa non va</h2>
+    <h2>7. Se qualcosa non va</h2>
     <ul>
       <li><b>Non si sente niente:</b> alza il volume, togli la modalità silenziosa, metti almeno un pallino.</li>
       <li><b>La fotocamera non parte:</b> ricarica la pagina e scegli Consenti. Funziona lo stesso con il tocco.</li>
@@ -139,7 +150,7 @@
       <li><b>Modo oggetti, suona a caso:</b> la luce o l'inquadratura sono cambiate. Togli tutto e premi di nuovo Vuoto.</li>
       <li><b>Il pizzico scatta male:</b> apri bene le dita tra un pizzico e l'altro e muovi la mano piano.</li>
     </ul>
-    <h2>7. Installarla come app</h2>
+    <h2>8. Installarla come app</h2>
     <ul>
       <li><b>Android e computer (Chrome, Edge):</b> premi il pulsante <b>Installa app</b> in basso. Se non c'è, apri il menu del browser e scegli «Installa app» o «Aggiungi a schermata Home».</li>
       <li><b>iPhone e iPad (Safari):</b> tocca <b>Condividi</b>, poi <b>Aggiungi alla schermata Home</b>.</li>
@@ -171,6 +182,9 @@
 const NAMES = ["KICK", "SNARE", "CLAP", "C-HAT", "O-HAT", "LO-TOM", "HI-TOM", "BLIP"];
 const SHORT = ["KICK", "SNR", "CLAP", "C-HH", "O-HH", "LO-T", "HI-T", "BLIP"];
 const S = 16, N = 8;
+const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const PCOL = ["#ffe600", "#4fd8ff"];                                            // colore della persona 1 e 2
+const PBONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[27,29],[28,30]];
 const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
@@ -179,7 +193,7 @@ const PRIV = ["spenta", "volti", "tutto"];
 const $ = id => document.getElementById(id);
 const cv = $("c"), ctx = cv.getContext("2d"), video = $("v");
 const grid = Array.from({ length: S }, () => new Array(N).fill(false));   // grid[tempo][suono]
-const st = { bpm: 110, playing: true, step: -1, privacy: 1, finger: true, hasCam: false, handReady: false, faceReady: false, started: false, facing: "user", mirror: true };
+const st = { bpm: 110, playing: true, step: -1, privacy: 1, finger: true, hasCam: false, handReady: false, faceReady: false, started: false, body: false, poseReady: false, facing: "user", mirror: true };
 let note = "", noteUntil = 0;
 function say(t, sec = 4) { note = t; noteUntil = performance.now() + sec * 1000; }
 
@@ -233,7 +247,7 @@ function tick() {
 
 /* ------------------------------------------------------------ geometria della griglia */
 function geom() {
-  const W = cv.width, H = cv.height, port = H > W;
+  const W = cv.width, H = cv.height, port = H > W && !st.body;
   if (port) { const x0 = W * 0.08, y0 = H * 0.055; return { port, x0, y0, cw: (W - x0 - W * 0.02) / N, ch: (H - y0 - H * 0.015) / S }; }
   const x0 = W * 0.1, y0 = H * 0.03;
   return { port, x0, y0, cw: (W - x0 - W * 0.012) / S, ch: (H - y0 - H * 0.03) / N };
@@ -241,9 +255,9 @@ function geom() {
 function cellAt(x, y) {
   const g = geom(), a = Math.floor((x - g.x0) / g.cw), b = Math.floor((y - g.y0) / g.ch);
   if (g.port) return (a < 0 || a >= N || b < 0 || b >= S) ? null : { s: b, i: a };
-  return (a < 0 || a >= S || b < 0 || b >= N) ? null : { s: a, i: b };
+  return (a < 0 || a >= S || b < 0 || b >= N) ? null : { s: a, i: st.body ? N - 1 - b : b };
 }
-function rectOf(s, i) { const g = geom(); return g.port ? [g.x0 + i * g.cw, g.y0 + s * g.ch, g.cw, g.ch] : [g.x0 + s * g.cw, g.y0 + i * g.ch, g.cw, g.ch]; }
+function rectOf(s, i) { const g = geom(), r = st.body ? N - 1 - i : i; return g.port ? [g.x0 + i * g.cw, g.y0 + s * g.ch, g.cw, g.ch] : [g.x0 + s * g.cw, g.y0 + r * g.ch, g.cw, g.ch]; }
 function toggle(c) { if (c) grid[c.s][c.i] = !grid[c.s][c.i]; }
 
 /* ------------------------------------------------------------ modo OGGETTI (foglio sul tavolo) */
@@ -350,7 +364,7 @@ function objPrompt() {
 }
 
 /* ------------------------------------------------------------ fotocamera, mano, volti */
-let hand = null, face = null, fakeHand = null, fakeFaces = null;
+let hand = null, face = null, fakeHand = null, fakeFaces = null, pose = null, poses = [], fakePoses = null, visionLib = null, visionFiles = null;
 let lastVideoTime = -1, frameNo = 0, landmarks = null, faceBoxes = [], faceLost = 99;
 const cur = { x: 0, y: 0, on: false, pinch: false };
 const tiny = document.createElement("canvas"), tctx = tiny.getContext("2d");
@@ -383,6 +397,7 @@ async function loadVision() {
   try {
     lib = await import("./vendor/vision_bundle.mjs");
     vision = await lib.FilesetResolver.forVisionTasks("./vendor/wasm");
+    visionLib = lib; visionFiles = vision;
   } catch (e) { st.privacy = 2; st.finger = false; say("Riconoscimento non disponibile: sfoco tutto, usa il tocco", 8); return; }
   const make = async (Cls, opts) => {
     try { return await Cls.createFromOptions(vision, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "GPU" } }); }
@@ -394,11 +409,25 @@ async function loadVision() {
   catch (e) { st.finger = false; say("Riconoscimento della mano non disponibile: tocca le caselle", 8); }
   syncButtons();
 }
+async function loadPose() {
+  if (pose) return true;
+  if (!visionLib) { say("Il riconoscimento non è ancora pronto: riprova tra qualche secondo", 5); return false; }
+  say("Carico il riconoscimento del corpo…", 20);
+  for (const delegate of ["GPU", "CPU"]) {
+    try {
+      pose = await visionLib.PoseLandmarker.createFromOptions(visionFiles, { baseOptions: { modelAssetPath: POSE_MODEL, delegate }, runningMode: "VIDEO", numPoses: 2 });
+      st.poseReady = true; say("Pronto: alza una mano su una casella, oppure due salti con i piedi", 6); return true;
+    } catch (e) { pose = null; }
+  }
+  say("Riconoscimento del corpo non disponibile su questo dispositivo", 8); return false;
+}
 function detect() {
   if (!st.hasCam || video.readyState < 2 || video.currentTime === lastVideoTime) return;
   lastVideoTime = video.currentTime; frameNo++;
   const now = performance.now();
-  if (hand && st.finger && !obj.on) { try { const r = hand.detectForVideo(video, now); landmarks = r.landmarks && r.landmarks.length ? r.landmarks[0] : null; } catch (e) { landmarks = null; } }
+  if (pose && st.body) { try { const r = pose.detectForVideo(video, now); poses = r.landmarks || []; } catch (e) { poses = []; } }
+  else poses = [];
+  if (hand && st.finger && !obj.on && !st.body) { try { const r = hand.detectForVideo(video, now); landmarks = r.landmarks && r.landmarks.length ? r.landmarks[0] : null; } catch (e) { landmarks = null; } }
   else landmarks = null;
   if (face && st.privacy === 1 && frameNo % 2 === 0) {
     try {
@@ -454,7 +483,7 @@ function drawGrid(W, H) {
   const fs = Math.max(10, Math.min(W, H) / 38);
   for (let i = 0; i < N; i++) {
     if (g.port) label(SHORT[i], g.x0 + (i + .5) * g.cw, g.y0 * 0.55, fs * 0.95, "center");
-    else label(NAMES[i], g.x0 * 0.06, g.y0 + (i + .5) * g.ch, fs, "left");
+    else label(NAMES[i], g.x0 * 0.06, g.y0 + ((st.body ? N - 1 - i : i) + .5) * g.ch, fs, "left");
   }
   if (g.port) for (let s = 0; s < S; s++) label(String(s + 1), g.x0 * 0.5, g.y0 + (s + .5) * g.ch, fs * 0.9, "center", "#c9c9d6");
   for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) if (grid[s][i]) {
@@ -481,12 +510,54 @@ function drawHand(W, H) {
   ctx.beginPath(); ctx.arc(cur.x, cur.y, Math.max(8, Math.min(W, H) / 45), 0, Math.PI * 2);
   if (cur.pinch) { ctx.fillStyle = "#50ff78"; ctx.fill(); } else { ctx.lineWidth = 3; ctx.stroke(); }
 }
+const dwell = {}, jumps = [{}, {}];
+function bodyStep(W, H) {
+  const list = fakePoses || poses;
+  if (!st.body) return;
+  const now = performance.now();
+  list.slice(0, 2).forEach((lm, pi) => {
+    const P = k => [(st.mirror ? 1 - lm[k].x : lm[k].x) * W, lm[k].y * H], vis = k => (lm[k].visibility === undefined ? 1 : lm[k].visibility) > 0.5;
+    ctx.strokeStyle = PCOL[pi]; ctx.lineWidth = Math.max(2, W / 400);
+    for (const [a, b] of PBONES) if (vis(a) && vis(b)) { const p = P(a), q = P(b); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+    // mani: contano solo se alzate (polso più in alto del gomito); si tengono ferme un secondo
+    for (const [wr, el, tip] of [[15, 13, 19], [16, 14, 20]]) {
+      const key = pi + "-" + wr;
+      if (!vis(wr) || !vis(el) || lm[wr].y > lm[el].y - 0.02) { delete dwell[key]; continue; }
+      const [x, y] = P(tip), c = cellAt(x, y), id = c ? c.s + "," + c.i : null, d = dwell[key];
+      if (!d || d.id !== id) dwell[key] = { id, t0: now, done: false };
+      const dd = dwell[key], prog = Math.min(1, (now - dd.t0) / 1000), rad = Math.max(10, Math.min(W, H) / 32);
+      if (c) { const [rx, ry, rw, rh] = rectOf(c.s, c.i); ctx.strokeStyle = PCOL[pi]; ctx.lineWidth = 3; ctx.strokeRect(rx, ry, rw, rh); }
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.stroke();
+      if (c && !dd.done) {
+        ctx.beginPath(); ctx.arc(x, y, rad, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = PCOL[pi]; ctx.stroke();
+        if (prog >= 1) { toggle(c); dd.done = true; }
+      }
+    }
+    // piedi: due salti mettono il pallino sotto i piedi, tre lo tolgono
+    if (!(vis(23) && vis(24) && vis(11) && vis(12) && (vis(31) || vis(32)))) return;
+    const hip = (lm[23].y + lm[24].y) / 2, sh = (lm[11].y + lm[12].y) / 2, body = Math.max(0.05, hip - sh), j = jumps[pi];
+    if (j.base === undefined) { j.base = hip; j.up = false; j.n = 0; j.last = 0; }
+    if (!j.up && hip < j.base - 0.35 * body) { j.up = true; }
+    else if (j.up && hip > j.base - 0.12 * body) { j.up = false; j.n++; j.last = now; }
+    if (!j.up && j.n === 0) j.base = j.base * 0.9 + hip * 0.1;               // posizione da fermo
+    const feet = [31, 32].filter(vis).map(P), fx = feet.reduce((a, p) => a + p[0], 0) / feet.length, fy = Math.max(...feet.map(p => p[1])) - H * 0.01;
+    const fc = cellAt(fx, fy);
+    for (const p of feet) { ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(6, W / 160), 0, Math.PI * 2); ctx.fillStyle = PCOL[pi]; ctx.fill(); }
+    if (fc) { const [rx, ry, rw, rh] = rectOf(fc.s, fc.i); ctx.setLineDash([6, 4]); ctx.strokeStyle = PCOL[pi]; ctx.lineWidth = 3; ctx.strokeRect(rx, ry, rw, rh); ctx.setLineDash([]); }
+    if (j.n > 0) label("salti: " + j.n, fx, Math.max(20, fy - H * 0.12), Math.max(14, W / 50), "center", PCOL[pi]);
+    if (j.n > 0 && !j.up && now - j.last > 900) {
+      if (fc && j.n === 2) grid[fc.s][fc.i] = true;
+      if (fc && j.n >= 3) grid[fc.s][fc.i] = false;
+      j.n = 0;
+    }
+  });
+}
 function frame() {
   if (ac) while (queue.length && queue[0].t <= ac.currentTime) st.step = queue.shift().s;
   if (!st.hasCam) sizeCanvas();
   const W = cv.width, H = cv.height;
   detect(); objectStep(); drawCamera(W, H);
-  if (obj.on) drawObjGrid(W, H); else { drawGrid(W, H); drawHand(W, H); }
+  if (obj.on) drawObjGrid(W, H); else { drawGrid(W, H); drawHand(W, H); bodyStep(W, H); }
   $("status").textContent = performance.now() < noteUntil ? note : objPrompt();
   if (rec) { const sec = Math.floor((performance.now() - recStart) / 1000); $("rectime").textContent = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); }
   requestAnimationFrame(frame);
@@ -524,6 +595,7 @@ function syncButtons() {
   $("bPlay").textContent = st.playing ? "Pausa" : "Suona"; $("bPlay").classList.toggle("on", st.playing);
   $("bRec").textContent = rec ? "Ferma" : "Registra"; $("bRec").classList.toggle("on", !!rec); $("recdot").style.display = rec ? "block" : "none";
   $("bPriv").textContent = "Privacy: " + PRIV[st.privacy]; $("bPriv").classList.toggle("on", st.privacy > 0);
+  $("bBody").textContent = "Corpo: " + (st.body ? "sì" : "no"); $("bBody").classList.toggle("on", st.body); $("bBody").disabled = !st.hasCam;
   $("bFinger").textContent = "Dito: " + (st.finger ? "sì" : "no"); $("bFinger").classList.toggle("on", st.finger); $("bFinger").disabled = !st.handReady;
   $("bCam").textContent = "Camera: " + (st.facing === "environment" ? "posteriore" : "frontale"); $("bCam").disabled = !st.hasCam;
   $("bObj").textContent = "Oggetti: " + (obj.on ? "sì" : "no"); $("bObj").classList.toggle("on", obj.on); $("bObj").disabled = !st.hasCam;
@@ -533,9 +605,17 @@ function syncButtons() {
 $("bPlay").onclick = () => { st.playing = !st.playing; if (st.playing && ac) { ac.resume(); nextTime = ac.currentTime + 0.05; queue.length = 0; } syncButtons(); };
 $("bRec").onclick = () => rec ? stopRec() : startRec();
 $("bPriv").onclick = () => { st.privacy = st.privacy === 1 ? 2 : st.privacy === 2 ? 0 : (st.faceReady ? 1 : 2); say("Privacy: " + PRIV[st.privacy]); syncButtons(); };
-$("bFinger").onclick = () => { st.finger = !st.finger; syncButtons(); };
+$("bFinger").onclick = () => { st.finger = !st.finger; if (st.finger) st.body = false; syncButtons(); };
+$("bBody").onclick = async () => {
+  if (st.body) { st.body = false; st.finger = st.handReady; syncButtons(); return; }
+  $("bBody").disabled = true;
+  if (st.facing !== "user") await startCamera("user");
+  obj.on = false; resetObj();
+  if (await loadPose() || fakePoses) { st.body = true; st.finger = false; jumps[0] = {}; jumps[1] = {}; }
+  syncButtons();
+};
 $("bCam").onclick = async () => { $("bCam").disabled = true; resetObj(); await startCamera(st.facing === "user" ? "environment" : "user"); syncButtons(); };
-$("bObj").onclick = () => { obj.on = !obj.on; noteUntil = 0; if (obj.on) resetObj(); syncButtons(); };
+$("bObj").onclick = () => { obj.on = !obj.on; if (obj.on) st.body = false; noteUntil = 0; if (obj.on) resetObj(); syncButtons(); };
 $("bEmpty").onclick = () => { if (!obj.H) return; const m = cellMeans(); obj.base = new Float32Array(S * N * 3); for (let k = 0; k < S * N * 3; k++) obj.base[k] = m.cen[k] - m.cor[k]; obj.prev.set(m.cen); obj.still.fill(0); obj.det.fill(0); obj.tooMany = false; say("Foglio vuoto memorizzato: appoggia gli oggetti", 2.5); };
 $("bCorners").onclick = () => { resetObj(); syncButtons(); };
 const sensLevel = () => Math.round((62 - obj.thr) / 6);              // da 1 (poco sensibile) a 9 (molto)
@@ -595,7 +675,7 @@ const standalone = window.matchMedia("(display-mode: standalone)").matches || na
 if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone) $("iosHint").classList.remove("hidden");
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 // ganci usati solo dai test automatici
-window.__dt = { grid, st, cur, geom, rectOf, obj, ap, cellOn, setFakeMeans: m => { fakeMeans = m; }, setFakeHand: h => { fakeHand = h; }, setFakeFaces: b => { fakeFaces = b; st.faceReady = true; } };
+window.__dt = { grid, st, cur, geom, rectOf, obj, ap, cellOn, cellAt, setFakePoses: p => { fakePoses = p; }, setFakeMeans: m => { fakeMeans = m; }, setFakeHand: h => { fakeHand = h; }, setFakeFaces: b => { fakeFaces = b; st.faceReady = true; } };
 </script>
 </body>
 </html>
