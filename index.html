@@ -62,6 +62,8 @@
   <button id="bObj">Oggetti: no</button>
   <button id="bEmpty" class="hidden on">Vuoto</button>
   <button id="bCorners" class="hidden">Rifai angoli</button>
+  <button id="bSensMinus" class="hidden">Sensibilità −</button>
+  <button id="bSensPlus" class="hidden">Sensibilità +</button>
   <button id="bMinus">−</button><span id="bpm">110 BPM</span><button id="bPlus">+</button>
   <button id="bClear">Svuota</button>
   <button id="bSave">Salva</button>
@@ -117,6 +119,12 @@
       <li>Appoggia oggetti piccoli e scuri (monete, tappi) nelle caselle e togli la mano dall'inquadratura.</li>
     </ol>
     <p>Se il telefono o il foglio si spostano, premi <b>Rifai angoli</b> e ripeti.</p>
+    <ul>
+      <li>Tocca gli angoli <b>del foglio</b>, non oltre: tutto quello che sta dentro la griglia (una gamba, una coperta, un'ombra) può suonare.</li>
+      <li>Appoggia ogni oggetto <b>al centro</b> della casella, non sulle linee.</li>
+      <li>Meglio un foglio bianco liscio su un tavolo che un tessuto: le pieghe fanno ombre.</li>
+      <li>Se suona da solo, premi <b>Sensibilità −</b>; se non sente gli oggetti, <b>Sensibilità +</b>.</li>
+    </ul>
     <h2>5. Prima di pubblicare un video</h2>
     <ul>
       <li class="warn">Il riconoscimento dei volti può sbagliare (volto di profilo, inclinato o coperto). Per essere sicuro usa <b>Privacy: tutto</b>.</li>
@@ -240,7 +248,7 @@ function toggle(c) { if (c) grid[c.s][c.i] = !grid[c.s][c.i]; }
 
 /* ------------------------------------------------------------ modo OGGETTI (foglio sul tavolo) */
 const CORNER_NAMES = ["VICINO a SINISTRA", "VICINO a DESTRA", "LONTANO a DESTRA", "LONTANO a SINISTRA"];
-const obj = { on: false, corners: [], H: null, Hinv: null, base: null, cnt: new Int8Array(S * N), det: new Uint8Array(S * N), thr: 22, tooMany: false };
+const obj = { on: false, corners: [], H: null, Hinv: null, base: null, cnt: new Int8Array(S * N), det: new Uint8Array(S * N), thr: 26, tooMany: false };
 let fakeMeans = null;
 const ana = document.createElement("canvas"), actx = ana.getContext("2d", { willReadFrequently: true });
 function cellOn(s, i) { return grid[s][i] || (obj.on && !obj.tooMany && obj.det[s * N + i] === 1); }
@@ -266,36 +274,41 @@ function setCorners() {                           // griglia: u = suono (0..8) d
   obj.H = solveH(g, obj.corners); obj.Hinv = solveH(obj.corners, g);
   if (!obj.H || !obj.Hinv) { resetObj(); say("Angoli non validi: riprova", 5); }
 }
-function cellMeans() {                            // luminosità media al centro di ogni casella
-  if (fakeMeans) return Float32Array.from(fakeMeans);
-  const aw = 240, ah = Math.max(2, Math.round(240 * cv.height / cv.width));
+function cellMeans() {                            // colore medio (R, G, B) di ogni casella, su quasi tutta la casella
+  if (fakeMeans) { const o = new Float32Array(S * N * 3); for (let k = 0; k < S * N; k++) o[3 * k] = o[3 * k + 1] = o[3 * k + 2] = fakeMeans[k]; return o; }
+  const aw = 320, ah = Math.max(2, Math.round(320 * cv.height / cv.width));
   if (ana.width !== aw || ana.height !== ah) { ana.width = aw; ana.height = ah; }
   actx.save(); if (st.mirror) { actx.translate(aw, 0); actx.scale(-1, 1); } actx.drawImage(video, 0, 0, aw, ah); actx.restore();
-  const d = actx.getImageData(0, 0, aw, ah).data, out = new Float32Array(S * N);
+  const d = actx.getImageData(0, 0, aw, ah).data, out = new Float32Array(S * N * 3);
   for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) {
-    let sum = 0;
-    for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) {
-      const [x, y] = ap(obj.H, i + 0.3 + 0.1 * a, s + 0.3 + 0.1 * b);
+    let r = 0, g = 0, b = 0;
+    for (let a = 0; a < 6; a++) for (let c = 0; c < 6; c++) {
+      const [x, y] = ap(obj.H, i + 0.18 + 0.128 * a, s + 0.18 + 0.128 * c);
       const px = Math.min(aw - 1, Math.max(0, Math.round(x * aw))), py = Math.min(ah - 1, Math.max(0, Math.round(y * ah))), k = (py * aw + px) * 4;
-      sum += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+      r += d[k]; g += d[k + 1]; b += d[k + 2];
     }
-    out[s * N + i] = sum / 25;
+    const k = 3 * (s * N + i); out[k] = r / 36; out[k + 1] = g / 36; out[k + 2] = b / 36;
   }
   return out;
 }
 function objectStep() {
   if (!obj.on || !obj.H || !obj.base || (!st.hasCam && !fakeMeans)) return;
-  const m = cellMeans(), diff = new Float32Array(S * N);
-  for (let k = 0; k < S * N; k++) diff[k] = m[k] - obj.base[k];
-  const shift = Float32Array.from(diff).sort()[S * N >> 1];           // cambio di luce generale: si ignora
+  const m = cellMeans(), C = S * N, shift = [0, 0, 0];
+  for (let ch = 0; ch < 3; ch++) {                                   // cambio di luce generale, canale per canale: si ignora
+    const dd = new Float32Array(C); for (let k = 0; k < C; k++) dd[k] = m[3 * k + ch] - obj.base[3 * k + ch];
+    shift[ch] = dd.sort()[C >> 1];
+  }
   let count = 0;
-  for (let k = 0; k < S * N; k++) {
-    const raw = Math.abs(diff[k] - shift) > obj.thr;
+  for (let k = 0; k < C; k++) {
+    let q = 0; for (let ch = 0; ch < 3; ch++) { const v = m[3 * k + ch] - obj.base[3 * k + ch] - shift[ch]; q += v * v; }
+    const dist = Math.sqrt(q / 3) * 1.25;                              // differenza di colore, non solo di luminosità
+    const raw = dist > obj.thr;
     obj.cnt[k] = Math.max(0, Math.min(5, obj.cnt[k] + (raw ? 1 : -1)));
     if (obj.cnt[k] >= 4) obj.det[k] = 1; else if (obj.cnt[k] <= 1) obj.det[k] = 0;
+    if (obj.cnt[k] === 0) for (let ch = 0; ch < 3; ch++) obj.base[3 * k + ch] += 0.03 * (m[3 * k + ch] - obj.base[3 * k + ch]); // il foglio vuoto si aggiorna piano
     count += obj.det[k];
   }
-  obj.tooMany = count > S * N * 0.3;                                   // mano o inquadratura spostata
+  obj.tooMany = count > C * 0.3;                                     // mano o inquadratura spostata
 }
 function drawObjGrid(W, H) {
   ctx.fillStyle = "#50ff78";
@@ -505,7 +518,7 @@ function syncButtons() {
   $("bFinger").textContent = "Dito: " + (st.finger ? "sì" : "no"); $("bFinger").classList.toggle("on", st.finger); $("bFinger").disabled = !st.handReady;
   $("bCam").textContent = "Camera: " + (st.facing === "environment" ? "posteriore" : "frontale"); $("bCam").disabled = !st.hasCam;
   $("bObj").textContent = "Oggetti: " + (obj.on ? "sì" : "no"); $("bObj").classList.toggle("on", obj.on); $("bObj").disabled = !st.hasCam;
-  $("bEmpty").classList.toggle("hidden", !obj.on); $("bCorners").classList.toggle("hidden", !obj.on); $("bEmpty").disabled = !obj.H;
+  $("bEmpty").classList.toggle("hidden", !obj.on); $("bCorners").classList.toggle("hidden", !obj.on); $("bSensMinus").classList.toggle("hidden", !obj.on); $("bSensPlus").classList.toggle("hidden", !obj.on); $("bEmpty").disabled = !obj.H;
   $("bpm").textContent = st.bpm + " BPM"; $("bRec").disabled = !canRecord; $("bPriv").disabled = !st.hasCam;
 }
 $("bPlay").onclick = () => { st.playing = !st.playing; if (st.playing && ac) { ac.resume(); nextTime = ac.currentTime + 0.05; queue.length = 0; } syncButtons(); };
@@ -516,6 +529,9 @@ $("bCam").onclick = async () => { $("bCam").disabled = true; resetObj(); await s
 $("bObj").onclick = () => { obj.on = !obj.on; noteUntil = 0; if (obj.on) resetObj(); syncButtons(); };
 $("bEmpty").onclick = () => { if (!obj.H) return; obj.base = cellMeans(); obj.cnt.fill(0); obj.det.fill(0); obj.tooMany = false; say("Foglio vuoto memorizzato: appoggia gli oggetti", 2.5); };
 $("bCorners").onclick = () => { resetObj(); syncButtons(); };
+const sensLevel = () => Math.round((62 - obj.thr) / 6);              // da 1 (poco sensibile) a 9 (molto)
+$("bSensMinus").onclick = () => { obj.thr = Math.min(56, obj.thr + 6); say("Sensibilità " + sensLevel() + " su 9", 2.5); };
+$("bSensPlus").onclick = () => { obj.thr = Math.max(8, obj.thr - 6); say("Sensibilità " + sensLevel() + " su 9", 2.5); };
 $("bMinus").onclick = () => { st.bpm = Math.max(60, st.bpm - 5); syncButtons(); };
 $("bPlus").onclick = () => { st.bpm = Math.min(200, st.bpm + 5); syncButtons(); };
 $("bClear").onclick = () => { grid.forEach(r => r.fill(false)); say("Griglia svuotata"); };
