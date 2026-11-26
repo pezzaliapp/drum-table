@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#101014">
+<title>Drum Table</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; user-select: none; -webkit-user-select: none; }
+  #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  canvas { max-width: 100%; max-height: 100%; touch-action: none; background: #17171d; display: block; }
+  #status { position: absolute; left: 8px; top: 8px; right: 8px; font-size: 14px; font-weight: 600; color: #ffe14d; text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; }
+  #recdot { position: absolute; right: 10px; top: 8px; font-size: 15px; font-weight: 700; color: #ff4040; text-shadow: 0 1px 3px #000; display: none; }
+  #recdot::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #ff3030; margin-right: 6px; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); background: #1b1b22; justify-content: center; }
+  button { font: inherit; font-weight: 600; font-size: 15px; color: #f2f2f5; background: #2c2c38; border: 1px solid #44445a; border-radius: 10px; min-height: 46px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #3d3d50; }
+  button.on { background: #1f6f43; border-color: #2fa866; }
+  button.rec { background: #8a1c1c; border-color: #d43c3c; }
+  button.rec.on { background: #e02a2a; }
+  button:disabled { opacity: .4; }
+  #bpm { min-width: 76px; text-align: center; align-self: center; font-weight: 700; }
+  .overlay { position: fixed; inset: 0; background: rgba(8, 8, 12, .93); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 10; overflow: auto; }
+  .card { max-width: 520px; width: 100%; background: #1d1d26; border: 1px solid #3a3a4c; border-radius: 16px; padding: 22px; max-height: 100%; overflow: auto; user-select: text; -webkit-user-select: text; }
+  .card h1 { margin: 0 0 6px; font-size: 26px; }
+  .card h2 { margin: 18px 0 6px; font-size: 17px; color: #6fd0ff; }
+  .card p, .card li { font-size: 15px; line-height: 1.45; color: #d6d6de; }
+  .card ol, .card ul { padding-left: 20px; margin: 6px 0; }
+  .big { width: 100%; min-height: 58px; font-size: 19px; background: #1f6f43; border-color: #2fa866; margin-top: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .row button { flex: 1; }
+  #preview { width: 100%; max-height: 45vh; background: #000; border-radius: 10px; margin-top: 10px; }
+  .warn { color: #ffcf66; }
+  #v { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; left: 0; top: 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="c" width="960" height="540"></canvas>
+  <div id="status"></div>
+  <div id="recdot">REC <span id="rectime">00:00</span></div>
+</div>
+
+<div id="bar">
+  <button id="bPlay" class="on">Pausa</button>
+  <button id="bRec" class="rec">Registra</button>
+  <button id="bPriv">Privacy: volti</button>
+  <button id="bFinger" class="on">Dito: sì</button>
+  <button id="bMinus">−</button><span id="bpm">110 BPM</span><button id="bPlus">+</button>
+  <button id="bClear">Svuota</button>
+  <button id="bSave">Salva</button>
+  <button id="bLoad">Carica</button>
+  <button id="bHelp">Aiuto</button>
+</div>
+
+<!-- schermata iniziale -->
+<div id="oStart" class="overlay">
+  <div class="card">
+    <h1>Drum Table</h1>
+    <p>Una batteria elettronica che si suona mettendo dei segnaposto su una griglia, con il dito in aria o toccando lo schermo.</p>
+    <ol>
+      <li>Alza il volume del dispositivo.</li>
+      <li>Premi <b>AVVIA</b>.</li>
+      <li>Quando il browser chiede la fotocamera, scegli <b>Consenti</b>.</li>
+    </ol>
+    <p>Le immagini della fotocamera restano sul tuo dispositivo: non vengono inviate a nessuno. I volti vengono oscurati.</p>
+    <button id="bStart" class="big">AVVIA</button>
+  </div>
+</div>
+
+<!-- aiuto -->
+<div id="oHelp" class="overlay hidden">
+  <div class="card">
+    <h1>Come si usa</h1>
+    <h2>1. Mettere e togliere i segnaposto</h2>
+    <ul>
+      <li><b>Con il tocco o il mouse:</b> tocca una casella. Compare un pallino arancione. Toccala di nuovo per toglierlo.</li>
+      <li><b>Con il dito in aria:</b> mostra una mano alla fotocamera. Un cerchio giallo segue il punto tra pollice e indice. Portalo su una casella e <b>unisci pollice e indice</b> (pizzico): compare il pallino. Pizzica di nuovo sulla stessa casella per toglierlo.</li>
+    </ul>
+    <h2>2. Come suona</h2>
+    <p>Ogni riga (o colonna, sul telefono in verticale) è un suono: KICK, SNARE, CLAP… La barra azzurra scorre sui 16 tempi e fa suonare i pallini che incontra.</p>
+    <p><b>Primo ritmo da provare:</b> KICK sui tempi 1, 5, 9, 13 · SNARE su 5 e 13 · C-HAT su 3, 7, 11, 15.</p>
+    <h2>3. I pulsanti</h2>
+    <ul>
+      <li><b>Pausa / Suona:</b> ferma e fa ripartire il ritmo.</li>
+      <li><b>Registra:</b> avvia la registrazione del video con l'audio. Premilo di nuovo per fermarla e salvare il video.</li>
+      <li><b>Privacy:</b> «volti» copre solo i volti, «tutto» sfoca l'intera immagine, «spenta» non copre niente.</li>
+      <li><b>Dito:</b> accende o spegne il riconoscimento della mano.</li>
+      <li><b>− e +:</b> velocità del ritmo.</li>
+      <li><b>Svuota:</b> toglie tutti i pallini.</li>
+      <li><b>Salva / Carica:</b> conserva il ritmo su questo dispositivo e lo riprende.</li>
+    </ul>
+    <h2>4. Prima di pubblicare un video</h2>
+    <ul>
+      <li class="warn">Il riconoscimento dei volti può sbagliare (volto di profilo, inclinato o coperto). Per essere sicuro usa <b>Privacy: tutto</b>.</li>
+      <li>Riguarda sempre il video dall'inizio alla fine prima di pubblicarlo.</li>
+      <li>Controlla anche chi o cosa si vede sullo sfondo.</li>
+    </ul>
+    <h2>5. Se qualcosa non va</h2>
+    <ul>
+      <li><b>Non si sente niente:</b> alza il volume, togli la modalità silenziosa, metti almeno un pallino.</li>
+      <li><b>La fotocamera non parte:</b> ricarica la pagina e scegli Consenti. Funziona lo stesso con il tocco.</li>
+      <li><b>Il cerchio giallo non compare:</b> tieni tutta la mano nell'inquadratura, a 40–60 cm, con buona luce.</li>
+      <li><b>Il pizzico scatta male:</b> apri bene le dita tra un pizzico e l'altro e muovi la mano piano.</li>
+    </ul>
+    <button id="bHelpClose" class="big">HO CAPITO</button>
+  </div>
+</div>
+
+<!-- video registrato -->
+<div id="oSave" class="overlay hidden">
+  <div class="card">
+    <h1>Video pronto</h1>
+    <video id="preview" controls playsinline></video>
+    <p class="warn">Guardalo tutto prima di pubblicarlo: controlla che nessun volto sia riconoscibile.</p>
+    <p id="fmt"></p>
+    <div class="row">
+      <button id="bDownload" class="on">Scarica</button>
+      <button id="bShare">Condividi</button>
+      <button id="bDiscard">Chiudi</button>
+    </div>
+  </div>
+</div>
+
+<video id="v" playsinline muted autoplay></video>
+
+<script type="module">
+const NAMES = ["KICK", "SNARE", "CLAP", "C-HAT", "O-HAT", "LO-TOM", "HI-TOM", "BLIP"];
+const SHORT = ["KICK", "SNR", "CLAP", "C-HH", "O-HH", "LO-T", "HI-T", "BLIP"];
+const S = 16, N = 8;
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const PRIV = ["spenta", "volti", "tutto"];
+
+const $ = id => document.getElementById(id);
+const cv = $("c"), ctx = cv.getContext("2d"), video = $("v");
+const grid = Array.from({ length: S }, () => new Array(N).fill(false));   // grid[tempo][suono]
+const st = { bpm: 110, playing: true, step: -1, privacy: 1, finger: true, hasCam: false, handReady: false, faceReady: false, started: false };
+let note = "", noteUntil = 0;
+function say(t, sec = 4) { note = t; noteUntil = performance.now() + sec * 1000; }
+
+/* ------------------------------------------------------------ suoni */
+let ac, master, recDest, noiseBuf, nextTime = 0, schedStep = 0;
+const queue = [];
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  master = ac.createGain(); master.gain.value = 0.8; master.connect(ac.destination);
+  if (ac.createMediaStreamDestination) { recDest = ac.createMediaStreamDestination(); master.connect(recDest); }
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  nextTime = ac.currentTime + 0.1;
+  setInterval(tick, 25);
+}
+function env(g, t, peak, dec) { g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.001, t + dec); }
+function tone(t, f0, f1, dec, peak, type = "sine") {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dec * 0.5);
+  env(g, t, peak, dec); o.connect(g); g.connect(master); o.start(t); o.stop(t + dec + 0.05);
+}
+function noise(t, dec, peak, type, freq) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+  env(g, t, peak, dec); s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dec + 0.05);
+}
+function play(i, t) {
+  switch (i) {
+    case 0: tone(t, 160, 45, 0.32, 1.0); break;                                              // KICK
+    case 1: noise(t, 0.18, 0.5, "highpass", 1200); tone(t, 220, 170, 0.12, 0.4); break;      // SNARE
+    case 2: [0, 0.011, 0.023].forEach((o, k) => noise(t + o, k < 2 ? 0.03 : 0.2, 0.45, "bandpass", 1500)); break; // CLAP
+    case 3: noise(t, 0.05, 0.3, "highpass", 7000); break;                                    // C-HAT
+    case 4: noise(t, 0.3, 0.28, "highpass", 7000); break;                                    // O-HAT
+    case 5: tone(t, 130, 85, 0.32, 0.7); break;                                              // LO-TOM
+    case 6: tone(t, 220, 150, 0.28, 0.6); break;                                             // HI-TOM
+    case 7: tone(t, 880, 880, 0.1, 0.22, "square"); break;                                   // BLIP
+  }
+}
+function tick() {
+  if (!st.playing || !ac) return;
+  if (nextTime < ac.currentTime - 0.3) nextTime = ac.currentTime + 0.05;   // dopo una pausa della scheda
+  const dur = 60 / st.bpm / 4;
+  while (nextTime < ac.currentTime + 0.12) {
+    for (let i = 0; i < N; i++) if (grid[schedStep][i]) play(i, nextTime);
+    queue.push({ s: schedStep, t: nextTime });
+    nextTime += dur; schedStep = (schedStep + 1) % S;
+  }
+}
+
+/* ------------------------------------------------------------ geometria della griglia */
+function geom() {
+  const W = cv.width, H = cv.height, port = H > W;
+  if (port) { const x0 = W * 0.08, y0 = H * 0.055; return { port, x0, y0, cw: (W - x0 - W * 0.02) / N, ch: (H - y0 - H * 0.015) / S }; }
+  const x0 = W * 0.1, y0 = H * 0.03;
+  return { port, x0, y0, cw: (W - x0 - W * 0.012) / S, ch: (H - y0 - H * 0.03) / N };
+}
+function cellAt(x, y) {
+  const g = geom(), a = Math.floor((x - g.x0) / g.cw), b = Math.floor((y - g.y0) / g.ch);
+  if (g.port) return (a < 0 || a >= N || b < 0 || b >= S) ? null : { s: b, i: a };
+  return (a < 0 || a >= S || b < 0 || b >= N) ? null : { s: a, i: b };
+}
+function rectOf(s, i) { const g = geom(); return g.port ? [g.x0 + i * g.cw, g.y0 + s * g.ch, g.cw, g.ch] : [g.x0 + s * g.cw, g.y0 + i * g.ch, g.cw, g.ch]; }
+function toggle(c) { if (c) grid[c.s][c.i] = !grid[c.s][c.i]; }
+
+/* ------------------------------------------------------------ fotocamera, mano, volti */
+let hand = null, face = null, fakeHand = null, fakeFaces = null;
+let lastVideoTime = -1, frameNo = 0, landmarks = null, faceBoxes = [], faceLost = 99;
+const cur = { x: 0, y: 0, on: false, pinch: false };
+const tiny = document.createElement("canvas"), tctx = tiny.getContext("2d");
+const pix = document.createElement("canvas"); pix.width = pix.height = 6; const pctx = pix.getContext("2d");
+
+function sizeCanvas() {
+  let w, h;
+  if (st.hasCam && video.videoWidth) { const k = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight)); w = video.videoWidth * k; h = video.videoHeight * k; }
+  else { const r = $("stage").getBoundingClientRect(), k = Math.min(2, window.devicePixelRatio || 1); w = r.width * k; h = r.height * k; }
+  w = Math.max(2, Math.round(w / 2) * 2); h = Math.max(2, Math.round(h / 2) * 2);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream; await video.play();
+    st.hasCam = true; sizeCanvas();
+    video.addEventListener("resize", sizeCanvas);
+  } catch (e) {
+    st.hasCam = false; st.finger = false; sizeCanvas();
+    say("Fotocamera non disponibile: tocca le caselle per suonare", 8);
+  }
+}
+async function loadVision() {
+  if (!st.hasCam) return;
+  say("Carico il riconoscimento della mano e dei volti…", 20);
+  let vision, lib;
+  try {
+    lib = await import("./vendor/vision_bundle.mjs");
+    vision = await lib.FilesetResolver.forVisionTasks("./vendor/wasm");
+  } catch (e) { st.privacy = 2; st.finger = false; say("Riconoscimento non disponibile: sfoco tutto, usa il tocco", 8); return; }
+  const make = async (Cls, opts) => {
+    try { return await Cls.createFromOptions(vision, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "GPU" } }); }
+    catch (e) { return await Cls.createFromOptions(vision, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "CPU" } }); }
+  };
+  try { face = await make(lib.FaceDetector, { baseOptions: { modelAssetPath: FACE_MODEL }, runningMode: "VIDEO", minDetectionConfidence: 0.3 }); st.faceReady = true; }
+  catch (e) { st.privacy = 2; say("Non riesco a riconoscere i volti: sfoco tutta l'immagine", 8); }
+  try { hand = await make(lib.HandLandmarker, { baseOptions: { modelAssetPath: HAND_MODEL }, runningMode: "VIDEO", numHands: 1 }); st.handReady = true; say("Pronto: mostra la mano e pizzica, oppure tocca le caselle", 6); }
+  catch (e) { st.finger = false; say("Riconoscimento della mano non disponibile: tocca le caselle", 8); }
+  syncButtons();
+}
+function detect() {
+  if (!st.hasCam || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime; frameNo++;
+  const now = performance.now();
+  if (hand && st.finger) { try { const r = hand.detectForVideo(video, now); landmarks = r.landmarks && r.landmarks.length ? r.landmarks[0] : null; } catch (e) { landmarks = null; } }
+  else landmarks = null;
+  if (face && st.privacy === 1 && frameNo % 2 === 0) {
+    try {
+      const r = face.detectForVideo(video, now);
+      const found = (r.detections || []).map(d => d.boundingBox).filter(Boolean).map(b => [b.originX, b.originY, b.width, b.height]);
+      if (found.length) { faceBoxes = found; faceLost = 0; } else if (++faceLost > 25) faceBoxes = [];
+    } catch (e) { /* tiene le ultime zone */ }
+  }
+}
+
+/* ------------------------------------------------------------ disegno */
+function drawCamera(W, H) {
+  if (!st.hasCam) {
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1c1c26"); g.addColorStop(1, "#101016");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); return;
+  }
+  const blurAll = st.privacy === 2 || (st.privacy === 1 && !st.faceReady);   // finché i volti non sono riconoscibili, sfoca tutto
+  ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);                          // effetto specchio
+  if (blurAll) {
+    tiny.width = 16; tiny.height = Math.max(9, Math.round(16 * H / W));
+    tctx.drawImage(video, 0, 0, tiny.width, tiny.height);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(tiny, 0, 0, W, H);
+  } else ctx.drawImage(video, 0, 0, W, H);
+  ctx.restore();
+  if (blurAll) { ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(0, 0, W, H); return; }
+  if (st.privacy === 1) {
+    const boxes = fakeFaces || faceBoxes, kx = W / video.videoWidth, ky = H / video.videoHeight;
+    for (const [ox, oy, bw, bh] of boxes) {
+      const w = bw * kx, h = bh * ky, xm = W - (ox * kx + w), y = oy * ky;
+      const x0 = Math.max(0, Math.floor(xm - w * 0.35)), y0 = Math.max(0, Math.floor(y - h * 0.5));
+      const x1 = Math.min(W, Math.ceil(xm + w * 1.35)), y1 = Math.min(H, Math.ceil(y + h * 1.35));
+      if (x1 - x0 < 4 || y1 - y0 < 4) continue;
+      pctx.drawImage(cv, x0, y0, x1 - x0, y1 - y0, 0, 0, 6, 6);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(pix, 0, 0, 6, 6, x0, y0, x1 - x0, y1 - y0); ctx.imageSmoothingEnabled = true;
+    }
+  }
+}
+function label(t, x, y, size, align = "left", color = "#ffe6a0") {
+  ctx.font = `700 ${size}px -apple-system, "Segoe UI", Roboto, Arial, sans-serif`; ctx.textAlign = align; ctx.textBaseline = "middle";
+  ctx.lineWidth = Math.max(2, size / 5); ctx.strokeStyle = "rgba(0,0,0,.85)"; ctx.strokeText(t, x, y);
+  ctx.fillStyle = color; ctx.fillText(t, x, y);
+}
+function drawGrid(W, H) {
+  const g = geom(), cols = g.port ? N : S, rows = g.port ? S : N;
+  if (st.step >= 0 && st.playing) {
+    ctx.fillStyle = "rgba(90,200,255,.38)";
+    if (g.port) ctx.fillRect(g.x0, g.y0 + st.step * g.ch, N * g.cw, g.ch); else ctx.fillRect(g.x0 + st.step * g.cw, g.y0, g.cw, N * g.ch);
+  }
+  ctx.strokeStyle = "rgba(255,255,255,.85)";
+  for (let a = 0; a <= cols; a++) { ctx.lineWidth = (!g.port && a % 4 === 0) ? 2.5 : 1; ctx.beginPath(); ctx.moveTo(g.x0 + a * g.cw, g.y0); ctx.lineTo(g.x0 + a * g.cw, g.y0 + rows * g.ch); ctx.stroke(); }
+  for (let b = 0; b <= rows; b++) { ctx.lineWidth = (g.port && b % 4 === 0) ? 2.5 : 1; ctx.beginPath(); ctx.moveTo(g.x0, g.y0 + b * g.ch); ctx.lineTo(g.x0 + cols * g.cw, g.y0 + b * g.ch); ctx.stroke(); }
+  const fs = Math.max(10, Math.min(W, H) / 38);
+  for (let i = 0; i < N; i++) {
+    if (g.port) label(SHORT[i], g.x0 + (i + .5) * g.cw, g.y0 * 0.55, fs * 0.95, "center");
+    else label(NAMES[i], g.x0 * 0.06, g.y0 + (i + .5) * g.ch, fs, "left");
+  }
+  if (g.port) for (let s = 0; s < S; s++) label(String(s + 1), g.x0 * 0.5, g.y0 + (s + .5) * g.ch, fs * 0.9, "center", "#c9c9d6");
+  for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) if (grid[s][i]) {
+    const [x, y, w, h] = rectOf(s, i), hot = s === st.step && st.playing, r = Math.min(w, h) * (hot ? 0.43 : 0.34);
+    ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, r, 0, Math.PI * 2);
+    ctx.fillStyle = hot ? "#ffffff" : "#ffaa28"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.stroke();
+  }
+}
+function drawHand(W, H) {
+  const lm = fakeHand || landmarks;
+  if (!lm || !st.finger) { cur.on = false; cur.pinch = false; return; }
+  const p = lm.map(l => [(1 - l.x) * W, l.y * H]);                             // specchiato come l'immagine
+  ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2;
+  for (const [a, b] of BONES) { ctx.beginPath(); ctx.moveTo(p[a][0], p[a][1]); ctx.lineTo(p[b][0], p[b][1]); ctx.stroke(); }
+  const th = p[4], ix = p[8], size = Math.hypot(p[0][0] - p[9][0], p[0][1] - p[9][1]) + 1e-6;
+  const open = Math.hypot(th[0] - ix[0], th[1] - ix[1]) / size;
+  const mx = (th[0] + ix[0]) / 2, my = (th[1] + ix[1]) / 2;
+  if (!cur.on) { cur.x = mx; cur.y = my; cur.on = true; } else { cur.x = cur.x * 0.5 + mx * 0.5; cur.y = cur.y * 0.5 + my * 0.5; }
+  const c = cellAt(cur.x, cur.y);
+  if (c) { const [x, y, w, h] = rectOf(c.s, c.i); ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h); }
+  if (!cur.pinch && open < 0.28) { cur.pinch = true; toggle(c); }             // scatta una volta sola per pizzico
+  else if (cur.pinch && open > 0.45) cur.pinch = false;
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(th[0], th[1]); ctx.lineTo(ix[0], ix[1]); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cur.x, cur.y, Math.max(8, Math.min(W, H) / 45), 0, Math.PI * 2);
+  if (cur.pinch) { ctx.fillStyle = "#50ff78"; ctx.fill(); } else { ctx.lineWidth = 3; ctx.stroke(); }
+}
+function frame() {
+  if (ac) while (queue.length && queue[0].t <= ac.currentTime) st.step = queue.shift().s;
+  if (!st.hasCam) sizeCanvas();
+  const W = cv.width, H = cv.height;
+  detect(); drawCamera(W, H); drawGrid(W, H); drawHand(W, H);
+  $("status").textContent = performance.now() < noteUntil ? note : "";
+  if (rec) { const sec = Math.floor((performance.now() - recStart) / 1000); $("rectime").textContent = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); }
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------ registrazione */
+let rec = null, chunks = [], recStart = 0, lastBlob = null, lastName = "";
+const canRecord = !!(cv.captureStream && window.MediaRecorder);
+function startRec() {
+  if (!canRecord) { say("Su questo browser la registrazione non è disponibile", 6); return; }
+  const stream = cv.captureStream(30);
+  if (recDest) recDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  const mime = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find(m => MediaRecorder.isTypeSupported(m));
+  try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : undefined); }
+  catch (e) { rec = null; say("Non riesco ad avviare la registrazione", 6); return; }
+  chunks = []; recStart = performance.now();
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const type = (rec && rec.mimeType) || mime || "video/webm", ext = type.includes("mp4") ? "mp4" : "webm";
+    lastBlob = new Blob(chunks, { type: type.split(";")[0] });
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    lastName = `drum-table-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${ext}`;
+    $("preview").src = URL.createObjectURL(lastBlob);
+    $("fmt").textContent = ext === "mp4" ? "Formato: MP4, pronto per i social." : "Formato: WEBM. Se un social non lo accetta, registralo da Safari o convertilo in MP4.";
+    $("bShare").classList.toggle("hidden", !(navigator.canShare && navigator.canShare({ files: [new File([lastBlob], lastName, { type: lastBlob.type })] })));
+    $("oSave").classList.remove("hidden");
+    rec = null; syncButtons();
+  };
+  rec.start(1000); syncButtons();
+}
+function stopRec() { if (rec && rec.state !== "inactive") rec.stop(); }
+
+/* ------------------------------------------------------------ pulsanti */
+function syncButtons() {
+  $("bPlay").textContent = st.playing ? "Pausa" : "Suona"; $("bPlay").classList.toggle("on", st.playing);
+  $("bRec").textContent = rec ? "Ferma" : "Registra"; $("bRec").classList.toggle("on", !!rec); $("recdot").style.display = rec ? "block" : "none";
+  $("bPriv").textContent = "Privacy: " + PRIV[st.privacy]; $("bPriv").classList.toggle("on", st.privacy > 0);
+  $("bFinger").textContent = "Dito: " + (st.finger ? "sì" : "no"); $("bFinger").classList.toggle("on", st.finger); $("bFinger").disabled = !st.handReady;
+  $("bpm").textContent = st.bpm + " BPM"; $("bRec").disabled = !canRecord; $("bPriv").disabled = !st.hasCam;
+}
+$("bPlay").onclick = () => { st.playing = !st.playing; if (st.playing && ac) { ac.resume(); nextTime = ac.currentTime + 0.05; queue.length = 0; } syncButtons(); };
+$("bRec").onclick = () => rec ? stopRec() : startRec();
+$("bPriv").onclick = () => { st.privacy = st.privacy === 1 ? 2 : st.privacy === 2 ? 0 : (st.faceReady ? 1 : 2); say("Privacy: " + PRIV[st.privacy]); syncButtons(); };
+$("bFinger").onclick = () => { st.finger = !st.finger; syncButtons(); };
+$("bMinus").onclick = () => { st.bpm = Math.max(60, st.bpm - 5); syncButtons(); };
+$("bPlus").onclick = () => { st.bpm = Math.min(200, st.bpm + 5); syncButtons(); };
+$("bClear").onclick = () => { grid.forEach(r => r.fill(false)); say("Griglia svuotata"); };
+$("bSave").onclick = () => { try { localStorage.setItem("drum-table-groove", JSON.stringify({ bpm: st.bpm, grid })); say("Ritmo salvato su questo dispositivo"); } catch (e) { say("Non riesco a salvare su questo browser"); } };
+$("bLoad").onclick = () => {
+  try {
+    const d = JSON.parse(localStorage.getItem("drum-table-groove"));
+    if (!d) return say("Nessun ritmo salvato: prima premi Salva");
+    for (let s = 0; s < S; s++) for (let i = 0; i < N; i++) grid[s][i] = !!(d.grid[s] && d.grid[s][i]);
+    st.bpm = d.bpm || st.bpm; syncButtons(); say("Ritmo caricato");
+  } catch (e) { say("Nessun ritmo salvato: prima premi Salva"); }
+};
+$("bHelp").onclick = () => $("oHelp").classList.remove("hidden");
+$("bHelpClose").onclick = () => $("oHelp").classList.add("hidden");
+$("bDownload").onclick = () => { const a = document.createElement("a"); a.href = $("preview").src; a.download = lastName; document.body.appendChild(a); a.click(); a.remove(); };
+$("bShare").onclick = async () => { try { await navigator.share({ files: [new File([lastBlob], lastName, { type: lastBlob.type })], title: "Drum Table" }); } catch (e) { /* annullato */ } };
+$("bDiscard").onclick = () => { $("oSave").classList.add("hidden"); $("preview").pause(); };
+cv.addEventListener("pointerdown", e => {
+  const r = cv.getBoundingClientRect();
+  toggle(cellAt((e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height));
+  e.preventDefault();
+});
+window.addEventListener("keydown", e => {
+  if (!st.started || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); $("bRec").click(); } else if (k === "p") $("bPriv").click(); else if (k === "x") $("bClear").click();
+  else if (k === "+" || k === "=") $("bPlus").click(); else if (k === "-") $("bMinus").click(); else if (k === "d") { if (st.handReady) $("bFinger").click(); }
+});
+window.addEventListener("resize", sizeCanvas);
+$("bStart").onclick = async () => {
+  $("bStart").disabled = true; $("bStart").textContent = "Avvio…";
+  initAudio(); try { await ac.resume(); } catch (e) {}
+  await startCamera();
+  st.started = true; $("oStart").classList.add("hidden"); syncButtons();
+  requestAnimationFrame(frame);
+  loadVision();
+};
+syncButtons();
+// ganci usati solo dai test automatici
+window.__dt = { grid, st, cur, geom, rectOf, setFakeHand: h => { fakeHand = h; }, setFakeFaces: b => { fakeFaces = b; st.faceReady = true; } };
+</script>
+</body>
+</html>
