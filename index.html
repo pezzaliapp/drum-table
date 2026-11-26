@@ -70,6 +70,7 @@
   <button id="bSave">Salva</button>
   <button id="bLoad">Carica</button>
   <button id="bInstall" class="hidden on">Installa app</button>
+  <button id="bProj">Proiettore (beta)</button>
   <button id="bHelp">Aiuto</button>
 </div>
 
@@ -136,6 +137,14 @@
       <li>Si gioca anche in due: il programma segue fino a due persone, ognuna con il suo colore.</li>
     </ol>
     <p>Le caselle non sono sul pavimento: sono sullo schermo. Ti muovi guardando il televisore, come nei giochi di ballo.</p>
+    <h2>5 bis. Proiettore (beta, da computer)</h2>
+    <ol>
+      <li>Collega il portatile al proiettore come <b>secondo schermo</b> (schermo esteso, non duplicato) e punta il proiettore sul tavolo.</li>
+      <li>Premi <b>Proiettore (beta)</b>: si apre una seconda finestra con la sola griglia. Trascinala sullo schermo del proiettore e cliccaci sopra per metterla a tutto schermo.</li>
+      <li>Nella finestra principale usa la webcam (o una webcam USB) puntata sul tavolo, premi <b>Oggetti</b> e tocca i quattro punti numerati della griglia proiettata, nell'ordine 1, 2, 3, 4.</li>
+      <li>Con il tavolo vuoto premi <b>Vuoto</b>, poi appoggia le fiches nelle caselle di luce.</li>
+    </ol>
+    <p>Serve una stanza in penombra. È una versione di prova: non è ancora stata provata con un proiettore vero.</p>
     <h2>6. Prima di pubblicare un video</h2>
     <ul>
       <li class="warn">Il riconoscimento dei volti può sbagliare (volto di profilo, inclinato o coperto). Per essere sicuro usa <b>Privacy: tutto</b>.</li>
@@ -191,6 +200,40 @@ const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,
 const PRIV = ["spenta", "volti", "tutto"];
 
 const $ = id => document.getElementById(id);
+const PROJ = location.hash === "#proiettore";
+let chan = null; try { chan = new BroadcastChannel("drum-table"); } catch (e) { chan = null; }
+if (PROJ) startProjector();
+function startProjector() {
+  // Finestra per il proiettore: solo griglia, barra e punti di riferimento. Niente fotocamera, niente suono.
+  document.title = "Drum Table · Proiettore";
+  ["stage", "bar", "oStart", "oHelp", "oSave"].forEach(id => { const e = $(id); if (e) e.style.display = "none"; });
+  const pc = document.createElement("canvas"); pc.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;background:#000;cursor:pointer";
+  document.body.appendChild(pc); const g = pc.getContext("2d");
+  let state = { step: -1, playing: false, t: 0 };
+  if (chan) chan.onmessage = e => { if (e.data && e.data.type === "stato") state = { ...e.data, t: performance.now() }; };
+  pc.addEventListener("click", () => { try { (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen).call(document.documentElement); } catch (e) {} });
+  const NM = ["KICK", "SNARE", "CLAP", "C-HAT", "O-HAT", "LO-TOM", "HI-TOM", "BLIP"];
+  (function draw() {
+    const W = pc.width = Math.round(innerWidth * (devicePixelRatio || 1)), H = pc.height = Math.round(innerHeight * (devicePixelRatio || 1));
+    g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+    const x0 = W * 0.12, y0 = H * 0.1, cw = (W * 0.84) / 16, ch = (H * 0.8) / 8;   // tempi in orizzontale, suoni in verticale
+    const alive = performance.now() - state.t < 1500;
+    if (alive && state.playing && state.step >= 0) { g.fillStyle = "rgba(60,130,170,0.35)"; g.fillRect(x0 + state.step * cw, y0, cw, 8 * ch); }  // la barra illumina tutta la colonna in modo uniforme
+    g.strokeStyle = "rgba(255,255,255,0.75)";
+    for (let a = 0; a <= 16; a++) { g.lineWidth = a % 4 === 0 ? 3 : 1.5; g.beginPath(); g.moveTo(x0 + a * cw, y0); g.lineTo(x0 + a * cw, y0 + 8 * ch); g.stroke(); }
+    for (let b = 0; b <= 8; b++) { g.lineWidth = 1.5; g.beginPath(); g.moveTo(x0, y0 + b * ch); g.lineTo(x0 + 16 * cw, y0 + b * ch); g.stroke(); }
+    const fs = Math.max(12, H / 40); g.font = `600 ${fs}px sans-serif`; g.fillStyle = "rgba(255,230,160,0.9)"; g.textBaseline = "middle";
+    g.textAlign = "right"; NM.forEach((n, i) => g.fillText(n, x0 - fs * 0.6, y0 + (i + 0.5) * ch));
+    g.textAlign = "center"; for (let s = 0; s < 16; s++) g.fillText(String(s + 1), x0 + (s + 0.5) * cw, y0 - fs);
+    // punti di riferimento per la calibrazione, nell'ordine che l'app principale si aspetta
+    [[x0, y0], [x0, y0 + 8 * ch], [x0 + 16 * cw, y0 + 8 * ch], [x0 + 16 * cw, y0]].forEach(([x, y], k) => {
+      g.beginPath(); g.arc(x, y, fs * 0.55, 0, Math.PI * 2); g.fillStyle = "#50ff78"; g.fill();
+      g.fillStyle = "#000"; g.font = `700 ${fs * 0.75}px sans-serif`; g.fillText(String(k + 1), x, y + 1); g.font = `600 ${fs}px sans-serif`;
+    });
+    if (!alive) { g.fillStyle = "rgba(255,255,255,0.8)"; g.textAlign = "center"; g.fillText("In attesa dell'app principale: premi AVVIA nell'altra finestra. Clic qui per lo schermo intero.", W / 2, H * 0.96); }
+    requestAnimationFrame(draw);
+  })();
+}
 const cv = $("c"), ctx = cv.getContext("2d"), video = $("v");
 const grid = Array.from({ length: S }, () => new Array(N).fill(false));   // grid[tempo][suono]
 const st = { bpm: 110, playing: true, step: -1, privacy: 1, finger: true, hasCam: false, handReady: false, faceReady: false, started: false, body: false, poseReady: false, facing: "user", mirror: true };
@@ -356,6 +399,7 @@ function drawObjGrid(W, H) {
 }
 function objPrompt() {
   if (!obj.on) return "";
+  if (obj.corners.length < 4 && projWin && !projWin.closed) return `Tocca il punto verde numero ${obj.corners.length + 1} della griglia proiettata`;
   if (obj.corners.length < 4) return `Tocca l'angolo ${obj.corners.length + 1} di 4 del foglio: ${CORNER_NAMES[obj.corners.length]}` + (st.privacy === 2 && st.hasCam ? " (per vedere il foglio metti Privacy: volti)" : "");
   if (!obj.base) return "Togli tutto dal foglio e premi «Vuoto»";
   if (obj.tooMany) return "Inquadratura cambiata: togli la mano o premi di nuovo «Vuoto»";
@@ -558,6 +602,7 @@ function frame() {
   const W = cv.width, H = cv.height;
   detect(); objectStep(); drawCamera(W, H);
   if (obj.on) drawObjGrid(W, H); else { drawGrid(W, H); drawHand(W, H); bodyStep(W, H); }
+  if (chan && (frameNo % 2 === 0 || !st.hasCam)) { try { chan.postMessage({ type: "stato", step: st.step, playing: st.playing }); } catch (e) {} }
   $("status").textContent = performance.now() < noteUntil ? note : objPrompt();
   if (rec) { const sec = Math.floor((performance.now() - recStart) / 1000); $("rectime").textContent = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); }
   requestAnimationFrame(frame);
@@ -670,6 +715,12 @@ syncButtons();
 let installEvent = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvent = e; $("bInstall").classList.remove("hidden"); });
 window.addEventListener("appinstalled", () => { installEvent = null; $("bInstall").classList.add("hidden"); say("App installata", 4); });
+let projWin = null;
+$("bProj").onclick = () => {
+  try { projWin = window.open(location.pathname + "#proiettore", "drumtable-proiettore", "popup,width=1024,height=600"); } catch (e) { projWin = null; }
+  if (!projWin) { say("Il browser ha bloccato la seconda finestra: consenti i popup per questo sito", 6); return; }
+  say("Sposta la nuova finestra sul proiettore e cliccaci sopra per lo schermo intero. Poi Camera e Oggetti qui.", 8);
+};
 $("bInstall").onclick = async () => { if (!installEvent) return; installEvent.prompt(); try { await installEvent.userChoice; } catch (e) {} installEvent = null; $("bInstall").classList.add("hidden"); };
 const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone) $("iosHint").classList.remove("hidden");
