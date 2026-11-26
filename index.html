@@ -58,7 +58,7 @@
   <button id="bRec" class="rec">Registra</button>
   <button id="bPriv">Privacy: volti</button>
   <button id="bFinger" class="on">Dito: sì</button>
-  <button id="bBody">Corpo: no</button>
+  <button id="bBody">Corpo (beta): no</button>
   <button id="bCam">Camera: frontale</button>
   <button id="bObj">Oggetti: no</button>
   <button id="bEmpty" class="hidden on">Vuoto</button>
@@ -126,7 +126,7 @@
       <li>Meglio un foglio bianco liscio su un tavolo che un tessuto: le pieghe fanno ombre.</li>
       <li>Se suona da solo, premi <b>Sensibilità −</b>; se non sente gli oggetti, <b>Sensibilità +</b>.</li>
     </ul>
-    <h2>5. Modo corpo (davanti al televisore)</h2>
+    <h2>5. Modo corpo (sperimentale, davanti al televisore)</h2>
     <ol>
       <li>Collega il telefono o il portatile al televisore (cavo HDMI, Chromecast, AirPlay o Smart View), così l'app si vede in grande.</li>
       <li>Appoggia il telefono o il portatile sotto il televisore, con la fotocamera verso di te, e allontanati di <b>2–3 metri</b>: devi vederti intero, dalla testa ai piedi.</li>
@@ -595,7 +595,7 @@ function syncButtons() {
   $("bPlay").textContent = st.playing ? "Pausa" : "Suona"; $("bPlay").classList.toggle("on", st.playing);
   $("bRec").textContent = rec ? "Ferma" : "Registra"; $("bRec").classList.toggle("on", !!rec); $("recdot").style.display = rec ? "block" : "none";
   $("bPriv").textContent = "Privacy: " + PRIV[st.privacy]; $("bPriv").classList.toggle("on", st.privacy > 0);
-  $("bBody").textContent = "Corpo: " + (st.body ? "sì" : "no"); $("bBody").classList.toggle("on", st.body); $("bBody").disabled = !st.hasCam;
+  $("bBody").textContent = "Corpo (beta): " + (st.body ? "sì" : "no"); $("bBody").classList.toggle("on", st.body); $("bBody").disabled = !st.hasCam;
   $("bFinger").textContent = "Dito: " + (st.finger ? "sì" : "no"); $("bFinger").classList.toggle("on", st.finger); $("bFinger").disabled = !st.handReady;
   $("bCam").textContent = "Camera: " + (st.facing === "environment" ? "posteriore" : "frontale"); $("bCam").disabled = !st.hasCam;
   $("bObj").textContent = "Oggetti: " + (obj.on ? "sì" : "no"); $("bObj").classList.toggle("on", obj.on); $("bObj").disabled = !st.hasCam;

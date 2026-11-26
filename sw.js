@@ -1,7 +1,7 @@
 // Drum Table - service worker
 // Pagina e file dell'app: prima la rete (cosi' l'app si aggiorna da sola), poi la copia salvata se manca internet.
 // Libreria e modelli di riconoscimento (grandi e che non cambiano): prima la copia salvata.
-const CACHE = "drum-table-v4";
+const CACHE = "drum-table-v5";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {
